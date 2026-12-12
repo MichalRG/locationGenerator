@@ -122,6 +122,8 @@ import {
   weaponKinds,
   WeaponKind,
   LocationDocument,
+  AnimationSettings,
+  animationSettings,
   LocationHistory,
   LightSettings,
   MapLayer,
@@ -737,6 +739,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   grid = true;
   space = false;
   showLayers = false;
+  showAnimationPanel = false;
   selections: Selection[] = [];
   selectionLayer: MapLayer | 'all' = 'all';
   pointer?: Point;
@@ -1205,6 +1208,33 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   toggleTimeOfDay(): void {
     if (this.gesture) this.cancelGesture();
     this.update({ ...this.doc, timeOfDay: this.nightMode ? 'day' : 'night' });
+  }
+
+  get animation(): AnimationSettings {
+    return animationSettings(this.doc);
+  }
+
+  setAnimationSetting(key: keyof AnimationSettings, enabled: boolean): void {
+    if (this.gesture) this.cancelGesture();
+    if (this.animation[key] !== enabled)
+      this.update({ ...this.doc, animation: { ...this.doc.animation, [key]: enabled } });
+  }
+
+  toggleAnimationPanel(): void {
+    this.showAnimationPanel = !this.showAnimationPanel;
+    if (this.showAnimationPanel && typeof document !== 'undefined') {
+      setTimeout(() => {
+        if (this.showAnimationPanel)
+          document.querySelector<HTMLInputElement>('#animation-panel input')?.focus();
+      });
+    }
+    if (
+      !this.showAnimationPanel &&
+      typeof document !== 'undefined' &&
+      document.activeElement?.closest('#animation-panel')
+    ) {
+      document.getElementById('animation-toggle')?.focus();
+    }
   }
 
   setShadows(enabled: boolean): void {
@@ -2100,7 +2130,11 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     if (event.code === 'ShiftRight') this.rightShift = true;
     if (this.mapDialog.nativeElement.open || this.exportDialog.nativeElement.open) return;
     const target = event.target as HTMLElement | null;
-    if (target?.closest('input:not([type="checkbox"]), textarea, select, [contenteditable]'))
+    if (
+      target?.closest(
+        '#animation-panel, #animation-toggle, input:not([type="checkbox"]), textarea, select, [contenteditable]',
+      )
+    )
       return;
     const key = event.key.toLowerCase();
     if (event.ctrlKey || event.metaKey) {

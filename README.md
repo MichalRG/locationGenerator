@@ -51,6 +51,14 @@ Open [localhost:4800](http://localhost:4800). The default port is 4800. To run a
 - The editor autosaves to the current browser and origin. **Save project** downloads an editable `.location.json` file that you can reopen with **Open**.
 - **Export PNG** downloads the entire map at the configured pixels per tile, with an optional grid. The viewport and zoom level do not affect the export.
 
+## Animation preview
+
+Open **Animations** above the map for a separate, non-modal panel. **Enable animations** pauses or resumes both channels while preserving the independent **Flowing water** and **Light animation** choices. Closing the panel keeps enabled animations running. Water flows within its existing banks; disabled effects retain static water, steady lights, and visible flames.
+
+Settings belong to each map and participate in undo/redo, project save/open, and browser autosave. New maps and older version 1 projects default to animations enabled, flowing water off, and light animation on. The optional JSON `animation` object accepts boolean `enabled`, `water`, and `lights` fields; omitted fields use those defaults. Invalid recognized values are rejected when opening a project. Earlier editors may not honor these settings.
+
+The system's reduced-motion preference pauses both channels without changing saved choices, including when that preference changes while editing. PNG exports always use static water and steady lighting, regardless of the live preview phase.
+
 ## Verify the app
 
 ```sh

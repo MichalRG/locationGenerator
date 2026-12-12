@@ -118,6 +118,16 @@
         >
         }
         <button
+          id="animation-toggle"
+          type="button"
+          class="button outline animation-toggle"
+          aria-controls="animation-panel"
+          [attr.aria-expanded]="showAnimationPanel"
+          (click)="toggleAnimationPanel()"
+        >
+          Animations
+        </button>
+        <button
           type="button"
           class="button outline lighting-toggle"
           aria-label="Night lighting"
@@ -1521,4 +1531,54 @@
 
 @if (message) {
 <div class="notice" role="status">{{ message }}</div>
+} @if (showAnimationPanel) {
+<section
+  id="animation-panel"
+  class="animation-panel"
+  aria-labelledby="animation-title"
+  (keydown.escape)="toggleAnimationPanel(); $event.stopPropagation()"
+>
+  <div class="animation-panel-heading">
+    <h2 id="animation-title">Animations</h2>
+    <button
+      type="button"
+      class="button subtle"
+      aria-label="Close animations"
+      (click)="toggleAnimationPanel()"
+    >
+      Close
+    </button>
+  </div>
+  <label class="setting-row">
+    <span>Enable animations</span>
+    <input
+      #animationsEnabled
+      type="checkbox"
+      class="switch"
+      [checked]="animation.enabled"
+      (change)="setAnimationSetting('enabled', animationsEnabled.checked)"
+    />
+  </label>
+  <label class="setting-row">
+    <span>Flowing water</span>
+    <input
+      #waterAnimation
+      type="checkbox"
+      class="switch"
+      [checked]="animation.water"
+      (change)="setAnimationSetting('water', waterAnimation.checked)"
+    />
+  </label>
+  <label class="setting-row">
+    <span>Light animation</span>
+    <input
+      #lightAnimation
+      type="checkbox"
+      class="switch"
+      [checked]="animation.lights"
+      (change)="setAnimationSetting('lights', lightAnimation.checked)"
+    />
+  </label>
+  <p>Saved with this map. Your reduced-motion preference pauses animation.</p>
+</section>
 }
