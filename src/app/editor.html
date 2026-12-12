@@ -1579,6 +1579,7 @@
       (change)="setAnimationSetting('lights', lightAnimation.checked)"
     />
   </label>
+  @if (animation.water) {
   <label class="setting-row"
     ><span>Water profile</span>
     <select
@@ -1635,7 +1636,7 @@
   </div>
   } } }
   <p>Amber arrows indicate a path disconnected by dry ground. Amber water has no valid guidance.</p>
-  }
+  } }
   <p>Saved with this map. Your reduced-motion preference pauses animation.</p>
 </section>
 }

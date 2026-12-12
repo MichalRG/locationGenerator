@@ -72,7 +72,7 @@ The production build is written to `dist/location-generator/browser`. Tests use 
 
 ### Water profiles and downstream guidance
 
-The Animations panel offers one **River**, **Lake**, or **Sea** profile for the whole map. Choosing a profile does not turn on Flowing water. New maps and version 1 projects without water settings use calm Lake defaults. Defaults (Flow speed / Wave intensity / Foam intensity / Turbulence) are River **65 / 25 / 35 / 30%**, Lake **15 / 15 / 5 / 5%**, and Sea **45 / 65 / 60 / 25%**. Wind defaults to **90°**. Changing profile preserves numeric values you have explicitly edited; omitted values use that profile's defaults.
+Turn on **Flowing water** in the Animations panel to reveal the water controls. Choose one **River**, **Lake**, or **Sea** profile for the whole map. New maps and version 1 projects without water settings use calm Lake defaults. Defaults (Flow speed / Wave intensity / Foam intensity / Turbulence) are River **65 / 25 / 35 / 30%**, Lake **15 / 15 / 5 / 5%**, and Sea **45 / 65 / 60 / 25%**. Wind defaults to **90°**. Changing profile preserves numeric values you have explicitly edited; omitted values use that profile's defaults.
 
 - **Flow speed** (0–100%) controls all temporal movement; zero freezes the surface.
 - **Wave intensity** (0–100%) controls wave amplitude; zero suppresses waves.

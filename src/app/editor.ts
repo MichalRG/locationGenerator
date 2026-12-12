@@ -1368,7 +1368,13 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   }
 
   setAnimationSetting(key: keyof AnimationSettings, enabled: boolean): void {
-    if (this.gesture) this.cancelGesture();
+    if (
+      this.gesture ||
+      (key === 'water' &&
+        !enabled &&
+        (this.waterDraft || this.selectedWaterPath || this.waterSlider))
+    )
+      this.cancelGesture();
     if (this.animation[key] !== enabled)
       this.update({ ...this.doc, animation: { ...this.doc.animation, [key]: enabled } });
   }
@@ -2886,7 +2892,11 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     this.surface.selections = this.selections;
     this.surface.resizeSelection = this.tool === 'select';
     this.surface.grid = this.grid;
-    if (this.showAnimationPanel || this.waterDraft || this.selectedWaterPath) {
+    if (
+      this.animation.water &&
+      this.water.profile === 'river' &&
+      (this.showAnimationPanel || this.waterDraft || this.selectedWaterPath)
+    ) {
       const key = this.waterGeometryKey;
       if (
         !key ||
@@ -2911,15 +2921,12 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
         draft: this.waterDraft,
         selected: this.selectedWaterPath,
         inactive: paths.filter((p) => !flow.activePaths.has(p.id)).map((p) => p.id),
-        missing:
-          this.water.profile === 'river'
-            ? Array.from({ length: geometry.coverage.length }, (_, i) => i)
-                .filter((i) => geometry.coverage[i] && !flow.guidedRegions.has(geometry.regions[i]))
-                .map((i) => ({
-                  x: (i % geometry.width) / 4,
-                  y: Math.floor(i / geometry.width) / 4,
-                }))
-            : [],
+        missing: Array.from({ length: geometry.coverage.length }, (_, i) => i)
+          .filter((i) => geometry.coverage[i] && !flow.guidedRegions.has(geometry.regions[i]))
+          .map((i) => ({
+            x: (i % geometry.width) / 4,
+            y: Math.floor(i / geometry.width) / 4,
+          })),
       };
     } else delete this.preview.waterGuidance;
     this.surface.preview = this.preview;

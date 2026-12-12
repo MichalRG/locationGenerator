@@ -237,4 +237,29 @@ describe('water configuration and guidance in the real editor lifecycle', () => 
     e.redo();
     expect(e.doc).toEqual(before);
   });
+
+  it('exits path authoring when flowing water is turned off and preserves saved settings', () => {
+    const e = editor();
+    attachMap(e);
+    e.setAnimationSetting('water', true);
+    e.setWaterProfile('river');
+    e.setWaterSetting('flowSpeed', 80);
+    const saved = author(e, [
+      { x: 2, y: 3 },
+      { x: 5, y: 3 },
+    ]);
+
+    e.beginWaterPath();
+    click(e, { x: 5, y: 3 });
+    click(e, { x: 7, y: 3 });
+    e.setAnimationSetting('water', false);
+
+    expect(e.authoringWater).toBe(false);
+    expect(e.selectedWaterPath).toBeUndefined();
+    expect(e.doc.riverFlowPaths).toEqual([saved]);
+
+    e.setAnimationSetting('water', true);
+    expect(resolve(e.doc)).toMatchObject({ profile: 'river', flowSpeed: 80 });
+    expect(e.doc.riverFlowPaths).toEqual([saved]);
+  });
 });
