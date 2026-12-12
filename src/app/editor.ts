@@ -216,6 +216,7 @@ import {
 } from './selection';
 import { MapSurface, Preview } from './surface';
 import { ShadowStroke } from './shadow-brush';
+import { paintFreehandTerrain } from './terrain-brush';
 import { wallJoin } from './wall-geometry';
 import { paintWaterStroke } from './water-art';
 
@@ -737,6 +738,8 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   doubleDoor = false;
   doorRotation: DoorRotation = 0;
   brush = 1;
+  terrainBrushShape: 'square' | 'freehand' = 'square';
+  freehandDiameter = 1;
   snapping = true;
   stickyProps = false;
   grid = true;
@@ -2438,14 +2441,21 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
 
   private paintBetween(start: Point, end: Point): void {
     if (this.terrain === 'water') {
-      const water = paintWaterStroke(this.doc, start, end, this.brush / 2);
+      const water = paintWaterStroke(this.doc, start, end, this.freehandDiameter / 2);
       if (water) this.history.update({ ...this.doc, water });
+      return;
+    }
+    const moss = this.terrainMoss && isFloorMaterial(this.terrain);
+    if (this.terrainBrushShape === 'freehand') {
+      this.history.update(
+        paintFreehandTerrain(this.doc, start, end, this.freehandDiameter / 2, this.terrain, moss),
+      );
       return;
     }
     const terrain = [...this.doc.terrain];
     let water = this.doc.water;
-    const moss = this.terrainMoss && isFloorMaterial(this.terrain);
     let terrainMoss = this.doc.terrainMoss;
+    let terrainPaint = this.doc.terrainPaint;
     const steps = Math.max(1, Math.ceil(Math.hypot(end.x - start.x, end.y - start.y) * 3));
     let changed = false;
     for (let i = 0; i <= steps; i++) {
@@ -2473,6 +2483,11 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
             water[index] = 0;
             changed = true;
           }
+          if (terrainPaint?.[index]?.length) {
+            if (terrainPaint === this.doc.terrainPaint) terrainPaint = { ...terrainPaint };
+            delete terrainPaint[index];
+            changed = true;
+          }
         }
       }
     }
@@ -2482,6 +2497,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
         terrain,
         ...(water && { water }),
         ...(terrainMoss && { terrainMoss }),
+        ...(terrainPaint && { terrainPaint }),
       });
   }
 
@@ -2814,8 +2830,11 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
         this.preview.roundCursor = { center: point, radius: this.elevationSize / 2 };
       if (this.tool === 'shadow')
         this.preview.roundCursor = { center: point, radius: this.shadowSize / 2 };
-      if (this.tool === 'terrain' && this.terrain === 'water') {
-        this.preview.roundCursor = { center: point, radius: this.brush / 2 };
+      if (
+        this.tool === 'terrain' &&
+        (this.terrain === 'water' || this.terrainBrushShape === 'freehand')
+      ) {
+        this.preview.roundCursor = { center: point, radius: this.freehandDiameter / 2 };
       } else if (this.tool === 'terrain') {
         const cell = this.cell(point);
         const offset = (this.brush - 1) / 2;

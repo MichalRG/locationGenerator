@@ -7,6 +7,7 @@ import {
 import { buildRiverFlow } from './water-flow';
 import { sampleWaterEffects, WaterFields } from './water-effects';
 import { LocationDocument, Point, waterSettings, waterSamplesPerTile } from './location';
+import { terrainStrokeMasks } from './terrain-brush';
 
 const samples = waterSamplesPerTile;
 
@@ -18,29 +19,13 @@ export function paintWaterStroke(
 ): number[] | undefined {
   const { width, height } = doc;
   const water = doc.water?.slice() ?? new Array<number>(width * height).fill(0);
-  const dx = end.x - start.x;
-  const dy = end.y - start.y;
-  const lengthSquared = dx * dx + dy * dy;
-  const minX = Math.max(0, Math.floor((Math.min(start.x, end.x) - radius) * samples));
-  const maxX = Math.min(width * samples, Math.ceil((Math.max(start.x, end.x) + radius) * samples));
-  const minY = Math.max(0, Math.floor((Math.min(start.y, end.y) - radius) * samples));
-  const maxY = Math.min(height * samples, Math.ceil((Math.max(start.y, end.y) + radius) * samples));
   let changed = false;
-  for (let y = minY; y < maxY; y++) {
-    for (let x = minX; x < maxX; x++) {
-      const rx = (x + 0.5) / samples - start.x;
-      const ry = (y + 0.5) / samples - start.y;
-      const projection = lengthSquared
-        ? Math.max(0, Math.min(1, (rx * dx + ry * dy) / lengthSquared))
-        : 0;
-      if ((rx - dx * projection) ** 2 + (ry - dy * projection) ** 2 > radius ** 2) continue;
-      const index = Math.floor(y / samples) * width + Math.floor(x / samples);
-      if (doc.terrain[index] === 'water') continue;
-      const updated = water[index] | sampleBit(x, y);
-      if (updated === water[index]) continue;
-      changed = true;
-      water[index] = updated;
-    }
+  for (const [index, mask] of terrainStrokeMasks(doc, start, end, radius)) {
+    if (doc.terrain[index] === 'water') continue;
+    const updated = water[index] | mask;
+    if (updated === water[index]) continue;
+    changed = true;
+    water[index] = updated;
   }
   return changed ? water : undefined;
 }

@@ -38,6 +38,7 @@ import {
   PropLayer,
   RectangularPropKind,
   Terrain,
+  TerrainPaint,
   Wall,
   doorHalfWidth,
   doorLeaves,
@@ -62,6 +63,7 @@ import {
   wallAngle,
   wallPoint,
   wallThickness,
+  waterSamplesPerTile,
 } from './location';
 import { drawMoss } from './moss-art';
 import { paintOutdoor } from './outdoor-art';
@@ -379,49 +381,136 @@ function drawTerrain(
   const tracks = drawGroundColors(ctx, doc, palette);
   for (let y = 0; y < doc.height; y++) {
     for (let x = 0; x < doc.width; x++) {
-      const tile = doc.terrain[y * doc.width + x];
-      if (tile === 'void' || tile === 'water' || tile === 'bedrock' || isStoneTrack(tile)) continue;
-      if (isFloorMaterial(tile)) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(x, y, 1, 1);
-        ctx.clip();
-        drawFloorPattern(ctx, tile, x, y, x + 1, y + 1);
-        if (doc.terrainMoss?.[y * doc.width + x]) drawMoss(ctx, x, y, x + 1, y + 1);
-        ctx.restore();
-        continue;
-      }
-      const plant = tile === 'grass' || tile === 'scrub' || tile === 'snow';
-      const frost = tile === 'snow' || (plant && doc.season === 'winter');
-      for (let i = 0; i < (plant ? 23 : 15); i++) {
-        const px = x + noise(x, y, i * 4);
-        const py = y + noise(x, y, i * 4 + 1);
-        const size = noise(x, y, i * 4 + 2);
-        const color = frost
-          ? i % 2
-            ? '#f5ffff75'
-            : '#596d7d28'
-          : i % 2
-            ? 'rgba(253,226,152,.12)'
-            : 'rgba(26,41,20,.17)';
-        if (plant && !frost && i % 5 === 0) {
-          line(ctx, px, py, px - 0.02, py - 0.04 - size * 0.11, color, 0.018);
-          line(ctx, px, py, px + 0.035, py - 0.025 - size * 0.07, color, 0.016);
-        } else {
-          ellipse(
-            ctx,
-            px,
-            py,
-            0.015 + size * (plant ? 0.095 : 0.057),
-            0.012 + size * 0.027,
-            color,
-            size * 4,
-          );
-        }
-      }
+      const index = y * doc.width + x;
+      drawTerrainDetail(ctx, doc.terrain[index], x, y, doc.season, doc.terrainMoss?.[index]);
     }
   }
   paintMaskedTracks(ctx, tracks, trackMask, trackScratch, density);
+  drawFreehandTerrain(ctx, doc, trackMask, trackScratch, Math.min(density, 24));
+}
+
+function drawTerrainDetail(
+  ctx: Paint,
+  tile: Terrain,
+  x: number,
+  y: number,
+  season: LocationDocument['season'],
+  moss?: boolean,
+): void {
+  if (tile === 'void' || tile === 'water' || tile === 'bedrock' || isStoneTrack(tile)) return;
+  if (isFloorMaterial(tile)) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, 1, 1);
+    ctx.clip();
+    drawFloorPattern(ctx, tile, x, y, x + 1, y + 1);
+    if (moss) drawMoss(ctx, x, y, x + 1, y + 1);
+    ctx.restore();
+    return;
+  }
+  const plant = tile === 'grass' || tile === 'scrub' || tile === 'snow';
+  const frost = tile === 'snow' || (plant && season === 'winter');
+  for (let i = 0; i < (plant ? 23 : 15); i++) {
+    const px = x + noise(x, y, i * 4);
+    const py = y + noise(x, y, i * 4 + 1);
+    const size = noise(x, y, i * 4 + 2);
+    const color = frost
+      ? i % 2
+        ? '#f5ffff75'
+        : '#596d7d28'
+      : i % 2
+        ? 'rgba(253,226,152,.12)'
+        : 'rgba(26,41,20,.17)';
+    if (plant && !frost && i % 5 === 0) {
+      line(ctx, px, py, px - 0.02, py - 0.04 - size * 0.11, color, 0.018);
+      line(ctx, px, py, px + 0.035, py - 0.025 - size * 0.07, color, 0.016);
+    } else {
+      ellipse(
+        ctx,
+        px,
+        py,
+        0.015 + size * (plant ? 0.095 : 0.057),
+        0.012 + size * 0.027,
+        color,
+        size * 4,
+      );
+    }
+  }
+}
+
+function drawFreehandTerrain(
+  ctx: Paint,
+  doc: LocationDocument,
+  mask: HTMLCanvasElement,
+  scratch: HTMLCanvasElement,
+  density: number,
+): void {
+  if (!doc.terrainPaint) return;
+  type Patch = { x: number; y: number; paint: TerrainPaint };
+  const groups = new Map<string, Patch[]>();
+  for (const [index, patches] of Object.entries(doc.terrainPaint)) {
+    const x = Number(index) % doc.width;
+    const y = Math.floor(Number(index) / doc.width);
+    for (const paint of patches) {
+      const key = paint[2] ? paint[0] + '-moss' : paint[0];
+      const group = groups.get(key);
+      if (group) group.push({ x, y, paint });
+      else groups.set(key, [{ x, y, paint }]);
+    }
+  }
+  const samples = waterSamplesPerTile;
+  const groundColors = { ...colors, ...seasonalColors[doc.season ?? 'summer'] };
+  for (const patches of groups.values()) {
+    const [material, , moss] = patches[0].paint;
+    let left = doc.width,
+      top = doc.height,
+      right = 0,
+      bottom = 0;
+    for (const { x, y } of patches) {
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x + 1);
+      bottom = Math.max(bottom, y + 1);
+    }
+    // Include a transparent border between the painted samples and the scratch canvas edge.
+    left = Math.max(0, left - 1);
+    top = Math.max(0, top - 1);
+    const width = Math.min(doc.width, right + 1) - left;
+    const height = Math.min(doc.height, bottom + 1) - top;
+    mask.width = width * samples;
+    mask.height = height * samples;
+    const maskContext = mask.getContext('2d')!;
+    const image = maskContext.createImageData(mask.width, mask.height);
+    for (const { x, y, paint } of patches) {
+      for (let sy = 0; sy < samples; sy++)
+        for (let sx = 0; sx < samples; sx++)
+          if (paint[1] & (1 << (sy * samples + sx))) {
+            const offset = ((y - top) * samples + sy) * image.width + (x - left) * samples + sx;
+            image.data[offset * 4 + 3] = 255;
+          }
+    }
+    if (isStoneTrack(material)) {
+      paintMaskedTracks(
+        ctx,
+        [{ kind: material, x: left, y: top, width, height, image }],
+        mask,
+        scratch,
+        density,
+      );
+      continue;
+    }
+    maskContext.putImageData(image, 0, 0);
+    scratch.width = width * density;
+    scratch.height = height * density;
+    const ground = scratch.getContext('2d')!;
+    ground.setTransform(density, 0, 0, density, -left * density, -top * density);
+    ground.fillStyle = `rgb(${groundColors[material].join(',')})`;
+    ground.fillRect(left, top, width, height);
+    for (const { x, y } of patches) drawTerrainDetail(ground, material, x, y, doc.season, moss);
+    ground.globalCompositeOperation = 'destination-in';
+    ground.drawImage(mask, left, top, width, height);
+    ctx.drawImage(scratch, left, top, width, height);
+  }
 }
 
 function tree(ctx: Paint, pine: boolean): void {
@@ -1078,6 +1167,7 @@ export function painter() {
   const paintLighting = lightingPainter();
   let terrain: Terrain[] | undefined;
   let terrainMoss: boolean[] | undefined;
+  let terrainPaint: LocationDocument['terrainPaint'];
   let terrainSeason: LocationDocument['season'];
   let terrainWidth = 0;
   let terrainHeight = 0;
@@ -1109,6 +1199,7 @@ export function painter() {
         if (
           terrain !== doc.terrain ||
           terrainMoss !== doc.terrainMoss ||
+          terrainPaint !== doc.terrainPaint ||
           terrainSeason !== doc.season ||
           terrainWidth !== doc.width ||
           terrainHeight !== doc.height
@@ -1125,6 +1216,7 @@ export function painter() {
           }
           terrain = doc.terrain;
           terrainMoss = doc.terrainMoss;
+          terrainPaint = doc.terrainPaint;
           terrainSeason = doc.season;
           terrainWidth = doc.width;
           terrainHeight = doc.height;

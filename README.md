@@ -15,9 +15,9 @@ Open [localhost:4800](http://localhost:4800). The default port is 4800. To run a
 
 ## Edit a map
 
-- Paint with the terrain brush. The palette includes dry and wet dirt, light and dark stone, irregular flagstone, and wood flooring.
+- Paint with the terrain brush. Use **Square** for whole tiles or **Freehand** to draw paths and other shapes across tile boundaries. The palette includes dry and wet dirt, light and dark stone, irregular flagstone, and wood flooring.
 - Open **Stone track** in the terrain palette. Use **Well kept** for closely laid cobbles or **Worn** for a rough path with exposed dirt.
-- Select **Water** in the terrain palette and set the brush diameter. Drag to paint a river or click to dab in a pond. Paint over water with any land material to reshape the banks.
+- Select **Water** in the terrain palette and adjust the brush diameter from half a tile to eight tiles. Drag to paint a river or click to dab in a pond. Switch to a land material and choose **Freehand** to trim a bank without clearing the whole tile.
 - Press **E** for **Elevation**. Drag with **Raise** to build hills, **Lower** to reduce their height, or **Flatten** to blend back into level ground. Repeat strokes to build more height. Shaded slopes and contour lines appear on the map and in PNG exports.
 - Press **J** for the **Shadow brush**. Choose a diameter and strength, then paint soft shade over floors or terrain. Use **Erase** to remove painted shade. Painted shadows are saved and exported with the map.
 - Open **Buildings** to draw rooms and walls, place doors and windows, or fill floors. It remembers your last building tool. **M**, **W**, **D**, **N**, and **F** switch directly to each mode. Hold **Shift** while dragging a wall to snap to 0°, 30°, 45°, 60°, 90°, and the equivalent angles in other directions.

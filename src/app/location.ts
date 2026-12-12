@@ -12,7 +12,7 @@ export const minDimension = 8;
 export const maxDimension = 100;
 export const maxElevation = 12;
 export const waterSamplesPerTile = 4;
-const fullWaterTile = (1 << (waterSamplesPerTile ** 2)) - 1;
+export const fullWaterTile = (1 << (waterSamplesPerTile ** 2)) - 1;
 export const floorMaterials = ['wood', 'stone', 'dark-stone', 'flagstone', 'cavern'] as const;
 export type FloorMaterial = (typeof floorMaterials)[number];
 export const stoneTrackKinds = ['stone-track', 'worn-stone-track'] as const;
@@ -35,6 +35,7 @@ export const terrains = [
   'bedrock',
 ] as const;
 export type Terrain = (typeof terrains)[number];
+export type TerrainPaint = [material: Exclude<Terrain, 'water'>, mask: number, moss?: true];
 export const seasons = ['spring', 'summer', 'autumn', 'winter'] as const;
 export type Season = (typeof seasons)[number];
 export function isStoneTrack(terrain: Terrain): terrain is StoneTrack {
@@ -520,6 +521,7 @@ export interface LocationDocument {
   riverFlowPaths?: RiverFlowPath[];
   terrain: Terrain[];
   terrainMoss?: boolean[];
+  terrainPaint?: Record<number, TerrainPaint[]>;
   // One bit per water sample within each terrain tile.
   water?: number[];
   elevation?: number[];
@@ -823,6 +825,35 @@ function member<T extends string>(value: unknown, values: readonly T[]): value i
   return values.some((item) => item === value);
 }
 
+function validTerrainPaint(value: unknown, tileCount: number): boolean {
+  if (!record(value)) return false;
+  return Object.entries(value).every(([key, patches]) => {
+    const index = Number(key);
+    if (
+      String(index) !== key ||
+      !integerIn(index, 0, tileCount - 1) ||
+      !Array.isArray(patches) ||
+      patches.length > waterSamplesPerTile ** 2
+    )
+      return false;
+    let occupied = 0;
+    for (const patch of patches) {
+      if (!Array.isArray(patch) || patch.length < 2 || patch.length > 3) return false;
+      const [material, mask, moss] = patch;
+      if (
+        !member(material, terrains) ||
+        material === 'water' ||
+        !integerIn(mask, 1, fullWaterTile) ||
+        (occupied & mask) !== 0 ||
+        (patch.length === 3 && (moss !== true || !isFloorMaterial(material)))
+      )
+        return false;
+      occupied |= mask;
+    }
+    return true;
+  });
+}
+
 function objects<T extends { id: string }>(
   value: unknown,
   valid: (item: Record<string, unknown>) => boolean,
@@ -928,6 +959,7 @@ function isLocation(value: unknown): value is LocationDocument {
     !Array.isArray(terrain) ||
     terrain.length !== width * height ||
     !terrain.every((tile) => member(tile, terrains)) ||
+    (value.terrainPaint !== undefined && !validTerrainPaint(value.terrainPaint, width * height)) ||
     (value.terrainMoss !== undefined &&
       (!Array.isArray(value.terrainMoss) ||
         value.terrainMoss.length !== width * height ||
