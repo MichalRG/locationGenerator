@@ -465,6 +465,20 @@ export function propScaleAxes(prop: PropScale): Point {
   return { x: prop.scaleX ?? scale, y: prop.scaleY ?? scale };
 }
 
+export interface AnimationSettings {
+  enabled: boolean;
+  water: boolean;
+  lights: boolean;
+}
+
+export function animationSettings(doc: LocationDocument): AnimationSettings {
+  return {
+    enabled: doc.animation?.enabled ?? true,
+    water: doc.animation?.water ?? false,
+    lights: doc.animation?.lights ?? true,
+  };
+}
+
 export interface LocationDocument {
   version: 1;
   name: string;
@@ -475,6 +489,7 @@ export interface LocationDocument {
   season?: Season;
   ambientDarkness?: Partial<Record<'day' | 'night', number>>;
   shadows?: boolean;
+  animation?: Partial<AnimationSettings>;
   terrain: Terrain[];
   terrainMoss?: boolean[];
   // One bit per water sample within each terrain tile.
@@ -808,6 +823,15 @@ function layerOrderIs(value: unknown, names: readonly string[]): boolean {
   );
 }
 
+function validAnimationSettings(value: unknown): boolean {
+  return (
+    record(value) &&
+    ['enabled', 'water', 'lights'].every(
+      (key) => value[key] === undefined || typeof value[key] === 'boolean',
+    )
+  );
+}
+
 function isLocation(value: unknown): value is LocationDocument {
   if (
     !record(value) ||
@@ -825,6 +849,7 @@ function isLocation(value: unknown): value is LocationDocument {
         (value.ambientDarkness.day !== undefined && !numberIn(value.ambientDarkness.day, 0, 1)) ||
         (value.ambientDarkness.night !== undefined &&
           !numberIn(value.ambientDarkness.night, 0, 1)))) ||
+    (value.animation !== undefined && !validAnimationSettings(value.animation)) ||
     (value.shadows !== undefined && typeof value.shadows !== 'boolean') ||
     !(value.seed === null || (typeof value.seed === 'string' && value.seed.length <= 100))
   )
