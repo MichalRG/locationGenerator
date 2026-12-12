@@ -3,6 +3,7 @@ import {
   AfterViewInit,
   ChangeDetectorRef,
   Component,
+  DestroyRef,
   ElementRef,
   HostListener,
   OnDestroy,
@@ -193,6 +194,7 @@ import {
   wallPropOnWall,
 } from './placement';
 import { placePropCopies } from './prop-clipboard';
+import { loadPropSprite } from './prop-sprites';
 import {
   clampPropScale,
   ResizeHandle,
@@ -683,8 +685,10 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   readonly propLayers = propLayers;
   readonly min = minDimension;
   readonly max = maxDimension;
-  readonly propPreviews: Partial<Record<PropKind, string>> = {};
-  readonly wallItemPreviews: Partial<Record<WeaponKind, string>> = {};
+  private readonly propPreviews: Partial<Record<PropKind, string>> = {};
+  private readonly wallItemPreviews: Partial<Record<WeaponKind, string>> = {};
+  private readonly destroyRef = inject(DestroyRef);
+  private previewCanvas?: HTMLCanvasElement;
   private readonly lastPropByGroup: Record<PropGroup, PropKind> = {
     scenery: 'oak',
     items: 'bed',
@@ -1144,27 +1148,38 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     this.flagstoneSwatch = 'url("' + flagstonePreview() + '")';
     for (const kind of stoneTrackKinds)
       this.stoneTrackSwatches[kind] = 'url("' + stoneTrackPreview(kind) + '")';
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 96;
-    const context = canvas.getContext('2d')!;
-    for (const kind of propKinds) {
-      context.resetTransform();
-      context.clearRect(0, 0, canvas.width, canvas.height);
-      let scale = 49;
-      const size = rectangularPropSize(kind);
-      if (size && kind !== 'wall-torch') {
-        scale = 76 / Math.max(size.width, size.height);
-      }
-      context.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2);
-      paintPropPreview(context, { kind, id: '', x: 0, y: 0, rotation: 0 });
-      this.propPreviews[kind] = canvas.toDataURL();
-      if (canHangWeapon(kind)) {
-        context.clearRect(-48 / scale, -48 / scale, 96 / scale, 96 / scale);
-        paintItem(context, kind, true);
-        this.wallItemPreviews[kind] = canvas.toDataURL();
-      }
-    }
     this.changes.markForCheck();
+  }
+
+  propPreview(kind: PropKind, mounted = false): string | undefined {
+    if (mounted && canHangWeapon(kind)) {
+      return (this.wallItemPreviews[kind] ??= this.renderPropPreview(kind, true));
+    }
+    if (this.propPreviews[kind] !== undefined) return this.propPreviews[kind];
+    this.propPreviews[kind] = this.renderPropPreview(kind);
+    void loadPropSprite(kind)?.then(() => {
+      if (this.destroyRef.destroyed) return;
+      this.propPreviews[kind] = this.renderPropPreview(kind);
+      this.changes.markForCheck();
+    });
+    return this.propPreviews[kind];
+  }
+
+  private renderPropPreview(kind: PropKind, mounted = false): string {
+    const canvas = (this.previewCanvas ??= Object.assign(document.createElement('canvas'), {
+      width: 96,
+      height: 96,
+    }));
+    const context = canvas.getContext('2d');
+    if (!context) return '';
+    context.resetTransform();
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    const size = rectangularPropSize(kind);
+    const scale = size && kind !== 'wall-torch' ? 76 / Math.max(size.width, size.height) : 49;
+    context.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2);
+    if (mounted && canHangWeapon(kind)) paintItem(context, kind, true);
+    else paintPropPreview(context, { kind, id: '', x: 0, y: 0, rotation: 0 });
+    return canvas.toDataURL();
   }
 
   ngOnDestroy(): void {

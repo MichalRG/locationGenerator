@@ -338,15 +338,21 @@ for (const frame of Object.values(propSheetFrames)) {
   }
 }
 
-const sprites = new Map<string, CanvasImageSource>();
-const unlitSprites = new Map<string, HTMLCanvasElement>();
-const forestFloorFrames = new Map<string, HTMLCanvasElement>();
+const sprites = new Map<string, HTMLImageElement | HTMLCanvasElement | null>();
+const pendingSprites = new Map<string, Promise<void>>();
+const unlitSprites = new Map<PropKind, HTMLCanvasElement | null>();
+const forestFloorFrames = new Map<PropKind, HTMLCanvasElement | null>();
 
-function maskSheet(image: HTMLImageElement, paths: string[], crop?: Crop): HTMLCanvasElement {
+function maskSheet(
+  image: HTMLImageElement | HTMLCanvasElement,
+  paths: string[],
+  crop?: Crop,
+): HTMLCanvasElement | null {
   const canvas = document.createElement('canvas');
-  canvas.width = crop?.[2] ?? image.naturalWidth;
-  canvas.height = crop?.[3] ?? image.naturalHeight;
-  const context = canvas.getContext('2d')!;
+  canvas.width = crop?.[2] ?? image.width;
+  canvas.height = crop?.[3] ?? image.height;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
   if (crop) context.translate(-crop[0], -crop[1]);
   context.clip(new Path2D(paths.join(' ')), 'evenodd');
   context.drawImage(image, 0, 0);
@@ -357,12 +363,13 @@ function unlitSprite(
   image: CanvasImageSource,
   crop: Crop,
   areas: readonly FireArea[],
-): HTMLCanvasElement {
+): HTMLCanvasElement | null {
   const [x, y, width, height] = crop;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
   ctx.drawImage(image, x, y, width, height, 0, 0, width, height);
   const pixels = ctx.getImageData(0, 0, width, height);
   const { data } = pixels;
@@ -390,48 +397,54 @@ function unlitSprite(
   return canvas;
 }
 
-export async function loadPropSprites(): Promise<void> {
-  const urls = new Set([
-    ...Object.values(creatureSprites).flatMap((source) => (source ? [source[0]] : [])),
-    ...Object.values(alternatives).map(({ source: [url] }) => url),
-    ...Object.values(sheets),
-  ]);
-  await Promise.all(
-    Array.from(urls, async (url) => {
-      const image = new Image();
-      image.src = new URL(url, document.baseURI).href;
-      try {
-        await image.decode();
-        if (url === forestFloor) {
-          // Some branch crops overlap. Mask each prop to isolate its own outline.
-          for (const [kind, frame] of Object.entries(propSheetFrames)) {
-            if (frame.sheet === 'forestFloor')
-              forestFloorFrames.set(kind, maskSheet(image, [frame.path], frame.crop));
-          }
-          return;
-        }
-        const paths = sheetPaths.get(url);
-        sprites.set(url, paths ? maskSheet(image, paths) : image);
-      } catch {
-        // The procedural art remains available if an image cannot be loaded.
-      }
-    }),
-  );
-  for (const [
-    kind,
-    {
-      source: [url, crop],
-      fireAreas,
-    },
-  ] of Object.entries(alternatives)) {
-    const image = sprites.get(url);
-    if (image && fireAreas) unlitSprites.set(kind, unlitSprite(image, crop, fireAreas));
+function spriteSource(kind: PropKind): SpriteSource | undefined {
+  const frame = sheetsByKind[kind];
+  if (frame) return [sheets[frame.sheet], frame.crop, frame.sheet === 'bridges'];
+  if (isCatalogKind(kind) && isCreatureKind(kind)) return creatureSprites[kind];
+  return alternatives[kind]?.source;
+}
+
+export function loadPropSprite(kind: PropKind): Promise<void> | undefined {
+  const source = spriteSource(replacementFenceArt(kind)?.kind ?? kind);
+  if (!source || sprites.has(source[0])) return;
+  const [url] = source;
+  let pending = pendingSprites.get(url);
+  if (!pending) {
+    pending = fetchSprite(url);
+    pendingSprites.set(url, pending);
+  }
+  return pending;
+}
+
+export function loadMapSprites(props: readonly Prop[]): Set<Promise<void>> {
+  const pending = new Set<Promise<void>>();
+  for (const kind of new Set(props.map((prop) => prop.kind))) {
+    const request = loadPropSprite(kind);
+    if (request) pending.add(request);
+  }
+  return pending;
+}
+
+async function fetchSprite(url: string): Promise<void> {
+  // Defer image setup so the in-flight request is registered even if setup fails.
+  await Promise.resolve();
+  try {
+    const image = new Image();
+    image.src = new URL(url, document.baseURI).href;
+    await image.decode();
+    const paths = sheetPaths.get(url);
+    sprites.set(url, paths ? maskSheet(image, paths) : image);
+  } catch {
+    // Keep using procedural art if the image cannot be loaded.
+    sprites.set(url, null);
+  } finally {
+    pendingSprites.delete(url);
   }
 }
 
 export function hasSpriteFlame(kind: PropKind): boolean {
   const sprite = alternatives[kind];
-  return !!sprite?.fireAreas && sprites.has(sprite.source[0]);
+  return !!sprite?.fireAreas && !!sprites.get(sprite.source[0]);
 }
 
 export function classicPropKind(kind: PropKind): PropKind {
@@ -441,20 +454,27 @@ export function classicPropKind(kind: PropKind): PropKind {
 }
 
 export function paintPropSprite(ctx: CanvasRenderingContext2D, prop: Prop): boolean {
-  const replacement = sprites.has(topDownFences) ? replacementFenceArt(prop.kind) : undefined;
+  const replacement = sprites.get(topDownFences) ? replacementFenceArt(prop.kind) : undefined;
   const kind = replacement?.kind ?? prop.kind;
-  const frame = sheetsByKind[kind];
-  const source: SpriteSource | undefined = frame
-    ? [sheets[frame.sheet], frame.crop, frame.sheet === 'bridges']
-    : isCatalogKind(kind) && isCreatureKind(kind)
-      ? creatureSprites[kind]
-      : alternatives[kind]?.source;
+  const source = spriteSource(kind);
   if (!source) return false;
-  const [url, [x, y, spriteWidth, spriteHeight], quarterTurn] = source;
-  const unlit = prop.lit === false ? unlitSprites.get(kind) : undefined;
-  const cropped = forestFloorFrames.get(kind) ?? unlit;
-  const image = cropped ?? sprites.get(url);
-  if (!image) return false;
+  const [url, crop, quarterTurn] = source;
+  const [x, y, spriteWidth, spriteHeight] = crop;
+  const sprite = sprites.get(url);
+  if (!sprite) return false;
+  let cropped: HTMLCanvasElement | null | undefined;
+  const frame = sheetsByKind[kind];
+  const fireAreas = alternatives[kind]?.fireAreas;
+  if (frame?.sheet === 'forestFloor') {
+    // Some branch crops overlap. Mask only the frame being drawn.
+    if (!forestFloorFrames.has(kind))
+      forestFloorFrames.set(kind, maskSheet(sprite, [frame.path], crop));
+    cropped = forestFloorFrames.get(kind);
+    if (!cropped) return false;
+  } else if (prop.lit === false && fireAreas) {
+    if (!unlitSprites.has(kind)) unlitSprites.set(kind, unlitSprite(sprite, crop, fireAreas));
+    cropped = unlitSprites.get(kind);
+  }
   const { width, height } = rectangularPropSize(kind)!;
   const scale = quarterTurn
     ? Math.min(width / spriteHeight, height / spriteWidth)
@@ -478,7 +498,7 @@ export function paintPropSprite(ctx: CanvasRenderingContext2D, prop: Prop): bool
   }
   if (quarterTurn) ctx.rotate(-Math.PI / 2);
   ctx.drawImage(
-    image,
+    cropped ?? sprite,
     cropped ? 0 : x,
     cropped ? 0 : y,
     spriteWidth,

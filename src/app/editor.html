@@ -477,7 +477,7 @@
           (click)="chooseLibraryProp(kind)"
         >
           <span class="swatch-sample">
-            @if (propPreviews[isLibraryPropActive(kind) ? prop : kind]; as preview) {
+            @if (propPreview(isLibraryPropActive(kind) ? prop : kind); as preview) {
             <img [src]="preview" alt="" /> } @if (isLibraryPropActive(kind)) {
             <span class="swatch-check"><app-icon name="check" /></span> }
           </span>
@@ -829,7 +829,7 @@
       (click)="setPropVariant(variant)"
     >
       <span class="swatch-sample">
-        @if (propPreviews[variant]; as preview) { <img [src]="preview" alt="" /> } @if
+        @if (propPreview(variant); as preview) { <img [src]="preview" alt="" /> } @if
         (editingPropKind === variant) {
         <span class="swatch-check"><app-icon name="check" /></span>
         }
@@ -854,7 +854,7 @@
       (click)="setItemMount(mounted)"
     >
       <span class="swatch-sample">
-        @if (mounted ? wallItemPreviews[item] : propPreviews[item]; as preview) {
+        @if (propPreview(item, mounted); as preview) {
         <img [src]="preview" alt="" />
         } @if (propMountsToWall === mounted) {
         <span class="swatch-check"><app-icon name="check" /></span>

@@ -1294,6 +1294,9 @@ export function painter() {
   return {
     base,
     effects,
+    invalidateSprites(): void {
+      lightingDoc = undefined;
+    },
     hasLights(doc: LocationDocument): boolean {
       prepare(doc);
       return lights.length > 0;

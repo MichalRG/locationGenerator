@@ -17,6 +17,7 @@ import {
   windowHalfWidth,
 } from './location';
 import { resizeFrame, resizeHandles } from './prop-resize';
+import { loadMapSprites, loadPropSprite } from './prop-sprites';
 import { SelectionBox } from './selection';
 import { paintWall, paintWindow } from './wall-art';
 
@@ -37,10 +38,21 @@ export class MapSurface {
   private stage: Konva.Stage;
   private layer = new Konva.Layer({ listening: false });
   private lightLayer = new Konva.Layer({ listening: false });
+  private overlayLayer = new Konva.Layer({ listening: false });
   private readonly paint = painter();
   private readonly reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  private animation?: number;
+  private frame?: number;
   private lightTime?: number;
+  private baseDirty = true;
+  private effectsDirty = true;
+  private overlayDirty = true;
+  private drawnDoc?: LocationDocument;
+  private drawnGhost?: Prop;
+  private drawnGrid?: boolean;
+  private mapSprites = new Set<Promise<void>>();
+  private previewSprite?: Promise<void>;
+  private readonly watchedSprites = new WeakSet<Promise<void>>();
+  private destroyed = false;
   private origin: Point = { x: 0, y: 0 };
   private baseScale = 1;
   zoom = 1;
@@ -69,8 +81,7 @@ export class MapSurface {
         ctx.shadowBlur = 18 * Konva.pixelRatio;
         ctx.fillRect(0, 0, this.doc.width, this.doc.height);
         ctx.shadowBlur = 0;
-        const ghost = this.preview.prop;
-        this.paint.base(ctx, this.doc, ghost && !ghost.blocked ? ghost.pose : undefined);
+        this.paint.base(ctx, this.doc, this.ghost);
         ctx.restore();
       },
     });
@@ -99,19 +110,33 @@ export class MapSurface {
         ctx.strokeStyle = '#c9ca975e';
         ctx.lineWidth = 0.042;
         ctx.strokeRect(0, 0, this.doc.width, this.doc.height);
+        ctx.restore();
+      },
+    });
+    const overlay = new Konva.Shape({
+      sceneFunc: (context) => {
+        const ctx = context._context;
+        ctx.save();
+        ctx.translate(this.origin.x, this.origin.y);
+        ctx.scale(this.scale, this.scale);
         this.drawOverlay(ctx);
         ctx.restore();
       },
     });
-    this.stage.add(this.layer, this.lightLayer);
+    this.stage.add(this.layer, this.lightLayer, this.overlayLayer);
     this.layer.add(scene);
     this.lightLayer.add(lighting);
+    this.overlayLayer.add(overlay);
     this.reduceMotion.addEventListener('change', this.drawForMotionPreference);
     this.fit();
   }
 
   get scale(): number {
     return this.baseScale * this.zoom;
+  }
+
+  private get ghost(): Prop | undefined {
+    return this.preview.prop?.blocked ? undefined : this.preview.prop?.pose;
   }
 
   resize(width: number, height: number): void {
@@ -131,7 +156,7 @@ export class MapSurface {
       x: (this.stage.width() - this.doc.width * this.scale) / 2,
       y: (this.stage.height() - this.doc.height * this.scale) / 2,
     };
-    this.draw();
+    this.draw(true);
   }
 
   at(point: Point): Point {
@@ -142,52 +167,100 @@ export class MapSurface {
     const point = this.at(anchor);
     this.zoom = Math.max(0.35, Math.min(7, this.zoom * factor));
     this.origin = { x: anchor.x - point.x * this.scale, y: anchor.y - point.y * this.scale };
-    this.draw();
+    this.draw(true);
   }
 
   pan(x: number, y: number): void {
     this.origin.x += x;
     this.origin.y += y;
-    this.draw();
+    this.draw(true);
   }
 
-  draw(): void {
-    this.layer.batchDraw();
-    if (this.reduceMotion.matches || !this.paint.animates(this.doc)) {
-      if (this.animation !== undefined) cancelAnimationFrame(this.animation);
-      this.animation = this.lightTime = undefined;
-    } else if (this.animation === undefined) {
-      this.animation = requestAnimationFrame(this.animateLight);
+  draw(cameraChanged = false): void {
+    if (this.doc.props !== this.drawnDoc?.props) {
+      this.mapSprites = loadMapSprites(this.doc.props);
+      for (const pending of this.mapSprites) this.watchSprite(pending);
     }
-    this.lightLayer.batchDraw();
+    const previewKind = this.preview.prop?.pose.kind;
+    this.previewSprite = previewKind ? loadPropSprite(previewKind) : undefined;
+    if (this.previewSprite) this.watchSprite(this.previewSprite);
+
+    this.baseDirty ||=
+      cameraChanged || this.doc !== this.drawnDoc || this.ghost !== this.drawnGhost;
+    this.effectsDirty ||= this.baseDirty || this.grid !== this.drawnGrid;
+    this.overlayDirty = true;
+    this.drawnDoc = this.doc;
+    this.drawnGhost = this.ghost;
+    this.drawnGrid = this.grid;
+    this.requestFrame();
   }
 
-  private readonly drawForMotionPreference = () => this.draw();
+  private watchSprite(pending: Promise<void>): void {
+    if (this.watchedSprites.has(pending)) return;
+    this.watchedSprites.add(pending);
+    void pending.then(() => {
+      if (this.destroyed) return;
+      if (this.mapSprites.delete(pending)) {
+        this.paint.invalidateSprites();
+        this.baseDirty = this.effectsDirty = true;
+      }
+      if (this.previewSprite === pending) {
+        this.previewSprite = undefined;
+        if (this.ghost) this.baseDirty = this.effectsDirty = true;
+        this.overlayDirty = true;
+      }
+      if (this.baseDirty || this.overlayDirty) this.requestFrame();
+    });
+  }
 
-  private readonly animateLight = (timestamp: number): void => {
+  private requestFrame(): void {
+    this.frame ??= requestAnimationFrame(this.render);
+  }
+
+  private readonly drawForMotionPreference = () => {
+    this.effectsDirty = true;
+    this.requestFrame();
+  };
+
+  private readonly render = (timestamp: number): void => {
+    this.frame = undefined;
     const time = timestamp / 1000;
-    if (this.lightTime === undefined || time - this.lightTime >= 1 / 35) {
+    const animating = !this.reduceMotion.matches && this.paint.animates(this.doc);
+    if (animating && (this.lightTime === undefined || time - this.lightTime >= 1 / 35)) {
       this.lightTime = time;
-      this.lightLayer.draw();
+      this.effectsDirty = true;
+    } else if (!animating && this.lightTime !== undefined) {
+      this.lightTime = undefined;
+      this.effectsDirty = true;
     }
-    this.animation = requestAnimationFrame(this.animateLight);
+    if (this.baseDirty) this.layer.draw();
+    if (this.effectsDirty) this.lightLayer.draw();
+    if (this.overlayDirty) this.overlayLayer.draw();
+    this.baseDirty = this.effectsDirty = this.overlayDirty = false;
+    if (animating) this.requestFrame();
   };
 
   destroy(): void {
-    if (this.animation !== undefined) cancelAnimationFrame(this.animation);
+    this.destroyed = true;
+    if (this.frame !== undefined) cancelAnimationFrame(this.frame);
     this.reduceMotion.removeEventListener('change', this.drawForMotionPreference);
     this.stage.destroy();
   }
 
-  exportPng(grid: boolean): Promise<Blob> {
+  async exportPng(grid: boolean): Promise<Blob> {
+    const doc = this.doc;
+    const width = doc.width * doc.cellSize;
+    const height = doc.height * doc.cellSize;
+    await Promise.all(loadMapSprites(doc.props));
     const canvas = document.createElement('canvas');
-    canvas.width = this.doc.width * this.doc.cellSize;
-    canvas.height = this.doc.height * this.doc.cellSize;
+    canvas.width = width;
+    canvas.height = height;
     const context = canvas.getContext('2d');
-    if (!context) return Promise.reject(new Error('Could not allocate an export canvas.'));
-    context.scale(this.doc.cellSize, this.doc.cellSize);
-    this.paint.base(context, this.doc);
-    this.paint.effects(context, this.doc, grid);
+    if (!context) throw new Error('Could not allocate an export canvas.');
+    context.scale(doc.cellSize, doc.cellSize);
+    this.paint.invalidateSprites();
+    this.paint.base(context, doc);
+    this.paint.effects(context, doc, grid);
     return new Promise((resolve, reject) => {
       canvas.toBlob(
         (blob) => (blob ? resolve(blob) : reject(new Error('Could not create the PNG.'))),
