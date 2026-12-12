@@ -1,0 +1,1524 @@
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-icon"><app-icon name="mark" /></span>
+    <div><strong>Location Forge</strong><small>Battle map editor</small></div>
+  </div>
+  <div class="file-actions">
+    <button
+      type="button"
+      class="button subtle"
+      aria-label="New map"
+      (click)="openMapDialog('blank')"
+    >
+      <app-icon name="plus" /> New <span class="wide-label">map</span>
+    </button>
+    <button
+      type="button"
+      class="button subtle"
+      aria-label="Open project"
+      (click)="projectFile.click()"
+    >
+      <app-icon name="folder" /> Open
+    </button>
+    <input
+      #projectFile
+      type="file"
+      accept=".location.json,application/json"
+      hidden
+      (change)="openProject(projectFile)"
+    />
+    <button type="button" class="button subtle" aria-label="Save project" (click)="saveProject()">
+      <app-icon name="save" /> Save <span class="wide-label">project</span>
+    </button>
+  </div>
+  <button
+    type="button"
+    class="button primary export-button"
+    aria-label="Export PNG"
+    (click)="showExport(exportGridInput)"
+  >
+    <app-icon name="download" /> Export PNG
+  </button>
+</header>
+
+<main class="workspace">
+  <aside class="tool-rail" aria-label="Map tools">
+    <button
+      type="button"
+      class="button generate-button"
+      aria-label="Generate location"
+      (click)="openMapDialog('generate')"
+    >
+      <app-icon name="spark" /> Generate location
+    </button>
+
+    <h2 class="section-label">Tools</h2>
+    <div class="tool-list">
+      @for (item of railTools; track item.id) {
+      <button
+        type="button"
+        class="tool-button"
+        [attr.aria-label]="item.label"
+        [title]="item.key ? item.label + ' (' + item.key + ')' : 'Draw rooms and walls, place doors and windows, and fill floors'"
+        [class.active]="activeRailTool === item.id"
+        [attr.aria-pressed]="activeRailTool === item.id"
+        (click)="selectTool(item.id)"
+      >
+        <app-icon [name]="item.id" /> <span>{{ item.label }}</span> @if (item.key) {
+        <kbd>{{ item.key }}</kbd> }
+      </button>
+      }
+    </div>
+
+    <div class="rail-section">
+      <h2 class="section-label">History</h2>
+      <div class="history-buttons">
+        <button
+          type="button"
+          class="button outline"
+          [disabled]="!history.canUndo"
+          (click)="undo()"
+          title="Undo (Ctrl/⌘ Z)"
+        >
+          <app-icon name="undo" /> Undo
+        </button>
+        <button
+          type="button"
+          class="button outline"
+          [disabled]="!history.canRedo"
+          (click)="redo()"
+          title="Redo (Ctrl/⌘ Shift Z)"
+        >
+          <app-icon name="redo" /> Redo
+        </button>
+      </div>
+    </div>
+
+    <div class="rail-hint"><kbd>Space</kbd><span>Hold to pan</span></div>
+  </aside>
+
+  <section class="map-area" aria-label="Map workspace">
+    <div class="map-heading">
+      <div class="map-name">
+        <label for="map-name" class="section-label">Current location</label>
+        <input
+          id="map-name"
+          #nameInput
+          [value]="doc.name"
+          maxlength="100"
+          (change)="rename(nameInput.value, nameInput)"
+          (keydown.enter)="nameInput.blur()"
+        />
+      </div>
+      <div class="map-meta">
+        <span>{{ doc.width }} × {{ doc.height }} tiles</span>
+        @if (doc.seed !== null) {
+        <span class="seed" [title]="'Seed: ' + doc.seed"
+          ><app-icon name="dice" /> {{ doc.seed }}</span
+        >
+        }
+        <button
+          type="button"
+          class="button outline lighting-toggle"
+          aria-label="Night lighting"
+          [attr.aria-pressed]="nightMode"
+          [title]="nightMode ? 'Switch to day lighting' : 'Switch to night lighting'"
+          (click)="toggleTimeOfDay()"
+        >
+          <app-icon [name]="nightMode ? 'moon' : 'sun'" />
+          <span>{{ nightMode ? 'Night' : 'Day' }}</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="viewport">
+      <div
+        #canvasHost
+        class="canvas-host"
+        role="region"
+        aria-label="Interactive battle map canvas"
+        tabindex="0"
+        [class.hand]="tool === 'pan' || space"
+        [class.grabbing]="panning"
+        [class.crosshair]="tool !== 'select' && tool !== 'pan'"
+        [style.cursor]="propResizeCursor"
+        (wheel)="wheel($event)"
+        (gesturestart)="pinchStart($event)"
+        (gesturechange)="pinchChange($event)"
+        (gestureend)="pinchEnd($event)"
+        (pointerdown)="pointerDown($event)"
+        (contextmenu)="($event.ctrlKey || $event.metaKey) && $event.preventDefault()"
+        (pointermove)="pointerMove($event)"
+        (pointerup)="pointerUp($event)"
+        (pointercancel)="pointerCancel($event)"
+        (lostpointercapture)="pointerCancel($event)"
+        (pointerleave)="pointerLeave()"
+      ></div>
+      <div class="viewport-controls">
+        <button
+          type="button"
+          class="icon-button"
+          [class.active]="grid"
+          [attr.aria-pressed]="grid"
+          (click)="toggleGrid()"
+          title="Toggle grid (G)"
+          aria-label="Toggle grid"
+        >
+          <app-icon name="grid" />
+        </button>
+        <span class="control-divider"></span>
+        <button
+          type="button"
+          class="icon-button"
+          (click)="zoomBy(1 / 1.25)"
+          title="Zoom out"
+          aria-label="Zoom out"
+        >
+          <app-icon name="minus" />
+        </button>
+        <output aria-label="Zoom">{{ zoom }}%</output>
+        <button
+          type="button"
+          class="icon-button"
+          (click)="zoomBy(1.25)"
+          title="Zoom in"
+          aria-label="Zoom in"
+        >
+          <app-icon name="plus" />
+        </button>
+        <span class="control-divider"></span>
+        <button
+          type="button"
+          class="icon-button"
+          (click)="fit()"
+          title="Fit map (0)"
+          aria-label="Fit map"
+        >
+          <app-icon name="fit" />
+        </button>
+      </div>
+      <div class="compass" aria-hidden="true"><span>N</span><app-icon name="compass" /></div>
+    </div>
+
+    <footer class="map-status">
+      <span class="local-status" [class.storage-error]="!saved"
+        ><i></i>{{ saved ? 'Local autosave on' : 'Local storage unavailable' }}</span
+      >
+      <span class="coordinates"
+        >{{ pointer ? 'X ' + (pointer.x + 1) + ' Y ' + (pointer.y + 1) : doc.cellSize + ' px / tile'
+        }}@if (tool === 'elevation' && hoveredElevation !== undefined) { · Elev. {{ hoveredElevation
+        }} }</span
+      >
+    </footer>
+  </section>
+
+  <aside class="inspector" aria-label="Tool properties">
+    <div class="inspector-heading">
+      <span class="inspector-icon"><app-icon [name]="activeRailTool" /></span>
+      <div>
+        <h2>{{ toolLabel }}</h2>
+        <p>{{ help }}</p>
+      </div>
+    </div>
+    @if (activeRailTool === 'buildings') {
+    <div class="inspector-section building-modes" role="group" aria-label="Building tools">
+      @for (item of buildingTools; track item.id) {
+      <button
+        type="button"
+        class="building-mode"
+        [class.active]="tool === item.id"
+        [attr.aria-pressed]="tool === item.id"
+        [attr.aria-label]="item.label"
+        (click)="selectTool(item.id)"
+      >
+        <app-icon [name]="item.id" />
+        <kbd>{{ item.key }}</kbd>
+        <span>{{ item.label }}</span>
+      </button>
+      }
+    </div>
+    } @switch (tool) { @case ('terrain') {
+    <section class="inspector-section">
+      <h3 class="section-label">Terrain materials</h3>
+      <div class="swatch-grid">
+        @for (item of terrains; track item) {
+        <button
+          type="button"
+          class="swatch"
+          [class.active]="isTerrainSelected(item)"
+          [attr.aria-pressed]="isTerrainSelected(item)"
+          (click)="chooseTerrain(item)"
+        >
+          <span
+            class="swatch-sample"
+            [attr.data-material]="item"
+            [style.--material]="swatches[item]"
+            [style.background-image]="terrainSwatch(item)"
+          >
+            @if (isTerrainSelected(item)) {
+            <span class="swatch-check"><app-icon name="check" /></span> }
+          </span>
+          <span>{{ terrainNames[item] }}</span>
+        </button>
+        @if (item === 'stone-track' && isTerrainSelected(item)) {
+        <div class="variant-tray">
+          <h3 class="section-label">Stone track condition</h3>
+          <div class="swatch-grid variant-grid" role="group" aria-label="Stone track condition">
+            @for (kind of stoneTrackKinds; track kind) {
+            <button
+              type="button"
+              class="swatch"
+              [class.active]="terrain === kind"
+              [attr.aria-pressed]="terrain === kind"
+              (click)="chooseStoneTrack(kind)"
+            >
+              <span
+                class="swatch-sample"
+                [attr.data-material]="kind"
+                [style.--material]="swatches[kind]"
+                [style.background-image]="stoneTrackSwatches[kind]"
+              >
+                @if (terrain === kind) {
+                <span class="swatch-check"><app-icon name="check" /></span> }
+              </span>
+              <span>{{ stoneTrackLabels[kind] }}</span>
+            </button>
+            }
+          </div>
+        </div>
+        } }
+      </div>
+      @if (canPaintMoss) { <ng-container [ngTemplateOutlet]="mossControls" /> }
+      <div class="brush-settings">
+        <h3 class="section-label">
+          {{ terrain === 'water' ? 'Water brush diameter' : 'Brush size' }}
+        </h3>
+        <div class="segmented">
+          @for (size of [1, 3, 5]; track size) {
+          <button
+            type="button"
+            [class.active]="brush === size"
+            [attr.aria-pressed]="brush === size"
+            (click)="brush = size"
+          >
+            {{ terrain === 'water' ? size + (size === 1 ? ' tile' : ' tiles') : size + ' × ' + size
+            }}
+          </button>
+          }
+        </div>
+      </div>
+    </section>
+    } @case ('elevation') {
+    <section class="inspector-section">
+      <h3 class="section-label">Brush action</h3>
+      <div class="segmented" role="group" aria-label="Elevation brush action">
+        @for (action of elevationActions; track action) {
+        <button
+          type="button"
+          [class.active]="elevationAction === action"
+          [attr.aria-pressed]="elevationAction === action"
+          (click)="elevationAction = action"
+        >
+          {{ action }}
+        </button>
+        }
+      </div>
+      <div class="brush-settings">
+        <h3 class="section-label">Brush diameter</h3>
+        <div class="segmented" role="group" aria-label="Elevation brush diameter">
+          @for (size of [3, 5, 9]; track size) {
+          <button
+            type="button"
+            [class.active]="elevationSize === size"
+            [attr.aria-pressed]="elevationSize === size"
+            (click)="elevationSize = size"
+          >
+            {{ size }} tiles
+          </button>
+          }
+        </div>
+      </div>
+    </section>
+    } @case ('shadow') {
+    <section class="inspector-section">
+      <h3 class="section-label">Brush action</h3>
+      <div class="segmented door-types" role="group" aria-label="Shadow brush action">
+        <button
+          type="button"
+          [class.active]="!eraseShadow"
+          [attr.aria-pressed]="!eraseShadow"
+          (click)="eraseShadow = false"
+        >
+          Darken
+        </button>
+        <button
+          type="button"
+          [class.active]="eraseShadow"
+          [attr.aria-pressed]="eraseShadow"
+          (click)="eraseShadow = true"
+        >
+          Erase
+        </button>
+      </div>
+      <div class="brush-settings">
+        <h3 class="section-label">Brush diameter</h3>
+        <div class="segmented" role="group" aria-label="Shadow brush diameter">
+          @for (size of [2, 4, 8]; track size) {
+          <button
+            type="button"
+            [class.active]="shadowSize === size"
+            [attr.aria-pressed]="shadowSize === size"
+            (click)="shadowSize = size"
+          >
+            {{ size }} tiles
+          </button>
+          }
+        </div>
+      </div>
+      @if (!eraseShadow) {
+      <label class="setting-row prop-size">
+        <span>Strength (%)</span>
+        <input type="number" min="5" max="100" step="5" [(ngModel)]="shadowStrength" />
+      </label>
+      }
+    </section>
+    } @case ('floor') {
+    <section class="inspector-section">
+      <h3 class="section-label">Floor material</h3>
+      <div class="swatch-grid">
+        @for (material of floorMaterials; track material) {
+        <button
+          type="button"
+          class="swatch"
+          [class.active]="floorMaterial === material"
+          [attr.aria-pressed]="floorMaterial === material"
+          (click)="floorMaterial = material"
+        >
+          <span
+            class="swatch-sample"
+            [attr.data-material]="material"
+            [style.--material]="swatches[material]"
+            [style.background-image]="material === 'flagstone' ? flagstoneSwatch : null"
+          >
+            @if (floorMaterial === material) {
+            <span class="swatch-check"><app-icon name="check" /></span> }
+          </span>
+          <span>{{ terrainNames[material] }}</span>
+        </button>
+        }
+      </div>
+      <ng-container [ngTemplateOutlet]="mossControls" />
+    </section>
+    } @case ('prop') {
+    <section class="inspector-section">
+      <h3 class="section-label">Prop library</h3>
+      <div class="prop-search">
+        <app-icon name="search" />
+        <input
+          #propSearchInput
+          type="search"
+          aria-label="Search props"
+          aria-controls="prop-library"
+          placeholder="Search props"
+          autocomplete="off"
+          [value]="propSearch"
+          (input)="setPropSearch(propSearchInput.value)"
+          (keydown.escape)="$event.preventDefault(); setPropSearch('')"
+        />
+        @if (propSearch) {
+        <button
+          type="button"
+          class="icon-button"
+          aria-label="Clear prop search"
+          (click)="setPropSearch(''); propSearchInput.focus()"
+        >
+          <app-icon name="close" />
+        </button>
+        }
+      </div>
+      @if (!propSearchMatches) {
+      <div class="segmented prop-groups" role="group" aria-label="Prop category">
+        @for (group of propGroups; track group.id) {
+        <button
+          type="button"
+          [class.active]="propGroup.id === group.id"
+          [attr.aria-pressed]="propGroup.id === group.id"
+          (click)="choosePropGroup(group.id)"
+        >
+          {{ group.label }}
+        </button>
+        }
+      </div>
+      @if (propSection) {
+      <div
+        class="segmented item-sections"
+        role="group"
+        [attr.aria-label]="propGroup.id === 'items' ? 'Item section' : 'Creature section'"
+      >
+        @for (section of propSections; track section.name) {
+        <button
+          type="button"
+          [class.active]="propSection === section"
+          [attr.aria-pressed]="propSection === section"
+          (click)="choosePropSection(section)"
+        >
+          {{section.name}}
+        </button>
+        }
+      </div>
+      } }
+      <div id="prop-library" class="swatch-grid prop-grid">
+        @for (kind of libraryKinds; track kind) {
+        <button
+          type="button"
+          class="swatch"
+          [class.active]="isLibraryPropActive(kind)"
+          [attr.aria-pressed]="isLibraryPropActive(kind)"
+          (click)="chooseLibraryProp(kind)"
+        >
+          <span class="swatch-sample">
+            @if (propPreviews[isLibraryPropActive(kind) ? prop : kind]; as preview) {
+            <img [src]="preview" alt="" /> } @if (isLibraryPropActive(kind)) {
+            <span class="swatch-check"><app-icon name="check" /></span> }
+          </span>
+          <span>{{ libraryPropName(kind) }}</span>
+        </button>
+        @if (isLibraryPropActive(kind) && (editingItem || (!propSearchMatches && propVariants))) {
+        <div class="variant-tray">
+          @if (editingItem) { <ng-container [ngTemplateOutlet]="itemDisplayControls" /> } @else {
+          <ng-container [ngTemplateOutlet]="variantControls" /> }
+        </div>
+        } } @empty {
+        <p class="quiet prop-search-empty" role="status">No props match your search.</p>
+        }
+      </div>
+      <div class="brush-settings">
+        @if (canRotateProp) {
+        <label class="setting-row">
+          <span>Random rotation</span>
+          <input
+            #randomRotation
+            type="checkbox"
+            class="switch"
+            [checked]="randomPropRotation"
+            (change)="setRandomPropRotation(randomRotation.checked)"
+          />
+        </label>
+        }
+        <ng-container [ngTemplateOutlet]="propControls" />
+      </div>
+    </section>
+    } @case ('wall') {
+    <section class="inspector-section">
+      <ng-container [ngTemplateOutlet]="wallControls" />
+    </section>
+    } @case ('door') {
+    <section class="inspector-section">
+      <h3 class="section-label">Door type</h3>
+      <div class="segmented door-types">
+        <button
+          type="button"
+          [class.active]="!doubleDoor"
+          [attr.aria-pressed]="!doubleDoor"
+          (click)="chooseDoor(false)"
+        >
+          Single door
+        </button>
+        <button
+          type="button"
+          [class.active]="doubleDoor"
+          [attr.aria-pressed]="doubleDoor"
+          (click)="chooseDoor(true)"
+        >
+          Double door
+        </button>
+      </div>
+      <div class="brush-settings"><ng-container [ngTemplateOutlet]="doorMaterialControls" /></div>
+      <button
+        type="button"
+        class="button outline rotation-button brush-settings"
+        (click)="rotate()"
+        title="Rotate door (R)"
+      >
+        <app-icon name="rotate" /> Rotate 90° <span>{{ doorRotation }}°</span>
+      </button>
+    </section>
+    } @case ('window') {
+    <section class="inspector-section">
+      <ng-container [ngTemplateOutlet]="windowControls" />
+    </section>
+    } @case ('select') {
+    <section class="inspector-section selection-panel">
+      <h3 class="section-label">Selection</h3>
+      <label class="setting-row layer-picker">
+        <span>Select on</span>
+        <select [(ngModel)]="selectionLayer">
+          <option value="all">All layers</option>
+          @for (layer of doc.layers; track layer) {
+          <option [value]="layer">{{layerLabels[layer]}}</option>
+          }
+        </select>
+      </label>
+      @if (selections.length) {
+      <strong>{{ selectedLabel }}</strong>
+      @if (chosenProp) {
+      <ng-container [ngTemplateOutlet]="variantControls" />
+      <ng-container [ngTemplateOutlet]="propControls" />
+      @if (canRotateProp) {
+      <button type="button" class="button outline" (click)="randomizeSelectedProp()">
+        <app-icon name="dice" /> Randomize rotation
+      </button>
+      } } @if (chosenDoor; as door) {
+      <ng-container [ngTemplateOutlet]="doorMaterialControls" />
+      <button type="button" class="button outline rotation-button" (click)="rotate()">
+        <app-icon name="rotate" /> Rotate 90° <span>{{ door.rotation ?? 0 }}°</span>
+      </button>
+      } @if (chosenWall) { <ng-container [ngTemplateOutlet]="wallControls" /> } @if (chosenWindow) {
+      <ng-container [ngTemplateOutlet]="windowControls" /> } @if (chosenFloor) {
+      <ng-container [ngTemplateOutlet]="mossControls" /> } @if (selections.length > 1 &&
+      selectedCityWalls.length) {
+      <ng-container [ngTemplateOutlet]="mossControls" />
+      } @if (selections.length > 1 && onlyPropsSelected) {
+      <ng-container [ngTemplateOutlet]="propLayerControls" />
+      <button
+        type="button"
+        class="button outline"
+        (click)="rotatePropBy(45)"
+        title="Rotate selected props clockwise by 45° (R)"
+      >
+        <app-icon name="rotate" /> Rotate group 45°
+      </button>
+      } @if (canCopyProps) {
+      <button
+        type="button"
+        class="button outline"
+        (click)="copyProps()"
+        title="Copy props (Ctrl/⌘+C)"
+      >
+        Copy props
+      </button>
+      }
+      <button type="button" class="button outline delete-button" (click)="removeSelection()">
+        <app-icon name="trash" /> {{ selections.length > 1 ? 'Delete selected' : 'Delete ' +
+        selectedLabel.toLowerCase() }}
+      </button>
+      } @else {
+      <p class="quiet">No feature selected.</p>
+      } @if (canPasteProps) {
+      <button
+        type="button"
+        class="button outline"
+        (click)="pasteProps()"
+        title="Paste props (Ctrl/⌘+V)"
+      >
+        Paste props
+      </button>
+      }
+    </section>
+    } }
+    <section class="inspector-section map-settings">
+      <h3 class="section-label">Map settings</h3>
+      <ng-container [ngTemplateOutlet]="ambientControl" />
+      <label
+        class="setting-row"
+        title="Hold Ctrl or ⌘ while placing or dragging props to reverse grid snapping"
+      >
+        <span>Snap to grid</span>
+        <input type="checkbox" class="switch" [(ngModel)]="snapping" />
+      </label>
+      <label
+        class="setting-row"
+        title="Darken enclosed rooms and let windows, open doors, and light sources reveal them"
+      >
+        <span>Shadows</span>
+        <input
+          #shadows
+          type="checkbox"
+          class="switch"
+          [checked]="doc.shadows ?? false"
+          (change)="setShadows(shadows.checked)"
+        />
+      </label>
+      <label
+        class="setting-row"
+        [title]="requiresStickyProps ? 'Sticky props is always on for this prop' : 'Snap props to nearby objects and walls and prevent overlaps'"
+      >
+        <span>Sticky props</span>
+        <input
+          #sticky
+          type="checkbox"
+          class="switch"
+          [checked]="stickyProps || requiresStickyProps"
+          [disabled]="requiresStickyProps"
+          (change)="setStickyProps(sticky.checked)"
+        />
+      </label>
+      <label class="setting-row resolution">
+        <span>Pixels per tile</span>
+        <input
+          type="number"
+          min="16"
+          max="64"
+          #resolution
+          [value]="doc.cellSize"
+          (change)="setResolution(resolution.valueAsNumber); resolution.value = doc.cellSize.toString()"
+        />
+      </label>
+      <button
+        type="button"
+        class="layers-toggle"
+        [attr.aria-expanded]="showLayers"
+        (click)="showLayers = !showLayers"
+      >
+        <app-icon name="layers" /> Layer order <app-icon [name]="showLayers ? 'up' : 'down'" />
+      </button>
+      @if (showLayers) {
+      <ol class="layer-list" aria-label="Layers from bottom to top">
+        @for (layer of doc.layers; track layer; let first = $first, last = $last) {
+        <li>
+          <span>{{ layerLabels[layer] }}</span>
+          <button
+            type="button"
+            class="icon-button"
+            [disabled]="last"
+            [attr.aria-label]="'Raise ' + layerLabels[layer]"
+            (click)="moveLayer(layer, 1)"
+          >
+            <app-icon name="up" />
+          </button>
+          <button
+            type="button"
+            class="icon-button"
+            [disabled]="first"
+            [attr.aria-label]="'Lower ' + layerLabels[layer]"
+            (click)="moveLayer(layer, -1)"
+          >
+            <app-icon name="down" />
+          </button>
+        </li>
+        }
+      </ol>
+      }
+    </section>
+  </aside>
+</main>
+
+<ng-template #mossControls>
+  <label class="setting-row">
+    <span>Moss</span>
+    <input
+      #moss
+      type="checkbox"
+      class="switch"
+      [checked]="mossEnabled"
+      [indeterminate]="mossMixed"
+      (change)="setMoss(moss.checked)"
+    />
+  </label>
+</ng-template>
+
+<ng-template #wallControls>
+  <h3 class="section-label">Wall type</h3>
+  <div class="segmented door-types" role="group" aria-label="Wall type">
+    @for (type of wallTypes; track type) {
+    <button
+      type="button"
+      [class.active]="wallType === type"
+      [attr.aria-pressed]="wallType === type"
+      (click)="setWallType(type)"
+    >
+      {{ wallTypeNames[type] }}
+    </button>
+    }
+  </div>
+  <div class="brush-settings">
+    <h3 class="section-label">Wall material</h3>
+    <div class="segmented" role="group" aria-label="Wall material">
+      @for (material of wallMaterials; track material) {
+      <button
+        type="button"
+        [class.active]="wallMaterial === material"
+        [attr.aria-pressed]="wallMaterial === material"
+        (click)="setWallMaterial(material)"
+      >
+        {{ wallMaterialNames[material] }}
+      </button>
+      }
+    </div>
+  </div>
+  <label class="setting-row prop-size">
+    <span>{{ wallType === 'city' ? 'Width (tiles)' : 'Thickness (% of tile)' }}</span>
+    <input
+      #width
+      type="number"
+      [step]="wallType === 'city' ? 0.01 : 1"
+      [min]="minWallWidth"
+      [max]="maxWallWidth"
+      [value]="wallWidth"
+      (change)="setWallWidth(width.valueAsNumber); width.value = wallWidth.toString()"
+      (keydown.enter)="width.blur()"
+    />
+  </label>
+  @if (wallType === 'city') { <ng-container [ngTemplateOutlet]="mossControls" /> }
+</ng-template>
+
+<ng-template #doorMaterialControls>
+  <h3 class="section-label">Door material</h3>
+  <div class="segmented" role="group" aria-label="Door material">
+    @for (material of doorMaterials; track material) {
+    <button
+      type="button"
+      [class.active]="doorMaterial === material"
+      [attr.aria-pressed]="doorMaterial === material"
+      (click)="setDoorMaterial(material)"
+    >
+      {{ doorMaterialNames[material] }}
+    </button>
+    }
+  </div>
+</ng-template>
+
+<ng-template #windowControls>
+  <h3 class="section-label">Window material</h3>
+  <div class="segmented door-types" role="group" aria-label="Window material">
+    @for (material of windowMaterials; track material) {
+    <button
+      type="button"
+      [class.active]="windowMaterial === material"
+      [attr.aria-pressed]="windowMaterial === material"
+      (click)="setWindowMaterial(material)"
+    >
+      {{ windowMaterialNames[material] }}
+    </button>
+    }
+  </div>
+  @if (windowMaterial === 'wood') {
+  <div class="brush-settings">
+    <h3 class="section-label">Shutter position</h3>
+    <div
+      class="segmented"
+      role="group"
+      aria-label="Shutter position"
+      title="Press R to cycle the shutter"
+    >
+      @for (position of shutterPositions; track position) {
+      <button
+        type="button"
+        [class.active]="shutterPosition === position"
+        [attr.aria-pressed]="shutterPosition === position"
+        (click)="setShutterPosition(position)"
+      >
+        {{ shutterPositionNames[position] }}
+      </button>
+      }
+    </div>
+  </div>
+  }
+</ng-template>
+
+<ng-template #variantControls>
+  @if (propVariants; as variants) {
+  <h3 class="section-label">{{ propVariantLabel }}</h3>
+  <div class="swatch-grid prop-grid variant-grid" role="group" [attr.aria-label]="propVariantLabel">
+    @for (variant of variants; track variant) {
+    <button
+      type="button"
+      class="swatch"
+      [class.active]="editingPropKind === variant"
+      [attr.aria-pressed]="editingPropKind === variant"
+      (click)="setPropVariant(variant)"
+    >
+      <span class="swatch-sample">
+        @if (propPreviews[variant]; as preview) { <img [src]="preview" alt="" /> } @if
+        (editingPropKind === variant) {
+        <span class="swatch-check"><app-icon name="check" /></span>
+        }
+      </span>
+      <span>{{ variantNames[variant] ?? propName(variant) }}</span>
+    </button>
+    }
+  </div>
+  }
+</ng-template>
+
+<ng-template #itemDisplayControls>
+  @if (editingItem; as item) {
+  <h3 class="section-label">Item display</h3>
+  <div class="swatch-grid prop-grid variant-grid" role="group" aria-label="Item display">
+    @for (mounted of [false, true]; track mounted) {
+    <button
+      type="button"
+      class="swatch"
+      [class.active]="propMountsToWall === mounted"
+      [attr.aria-pressed]="propMountsToWall === mounted"
+      (click)="setItemMount(mounted)"
+    >
+      <span class="swatch-sample">
+        @if (mounted ? wallItemPreviews[item] : propPreviews[item]; as preview) {
+        <img [src]="preview" alt="" />
+        } @if (propMountsToWall === mounted) {
+        <span class="swatch-check"><app-icon name="check" /></span>
+        }
+      </span>
+      <span>{{ mounted ? 'Wall mounted' : 'Laid flat' }}</span>
+    </button>
+    }
+  </div>
+  }
+</ng-template>
+
+<ng-template #propLayerControls>
+  <label class="setting-row layer-picker">
+    <span>Prop layer</span>
+    <select [ngModel]="currentPropLayer" (ngModelChange)="setPropLayer($event)">
+      @if (currentPropLayer === '') {
+      <option value="" disabled>Mixed layers</option>
+      } @for (layer of propLayers; track layer) {
+      <option [value]="layer">{{layerLabels[layer]}}</option>
+      }
+    </select>
+  </label>
+</ng-template>
+
+<ng-template #propControls>
+  @if (chosenProp && editingItem) { <ng-container [ngTemplateOutlet]="itemDisplayControls" /> }
+  <div class="prop-rotation">
+    <ng-container [ngTemplateOutlet]="propLayerControls" />
+    <label
+      class="setting-row prop-size"
+      title="S adds 10%. Left Shift+S adds 1%. Right Shift+S subtracts 1%."
+    >
+      <span>Size (%)</span>
+      <input
+        #size
+        type="number"
+        step="1"
+        [min]="minPropSizePercent"
+        [max]="maxPropSizePercent"
+        [value]="propSizePercent"
+        (change)="setPropSize(size.valueAsNumber); size.value = propSizePercent.toString()"
+        (keydown.enter)="size.blur()"
+      />
+    </label>
+    @if (chosenProp) { @for (axis of propSizeAxes; track axis) {
+    <label class="setting-row prop-size">
+      <span>{{ axis === 'x' ? 'Width' : 'Height' }} (%)</span>
+      <input
+        #axisSize
+        type="number"
+        step="1"
+        [min]="minPropSizePercent"
+        [max]="maxPropSizePercent"
+        [value]="propAxisPercent(axis)"
+        (change)="setPropAxisSize(axis, axisSize.valueAsNumber); axisSize.value = propAxisPercent(axis).toString()"
+        (keydown.enter)="axisSize.blur()"
+      />
+    </label>
+    } } @if (fabricKind; as fabric) {
+    <label class="setting-row prop-color">
+      <span>{{ fabricLabels[fabric] }}</span>
+      <input
+        #fabricPicker
+        type="color"
+        [value]="fabricColor"
+        (change)="setFabricColor(fabricPicker.value)"
+      />
+    </label>
+    }
+    <div class="prop-light-settings" role="group" aria-label="Light settings">
+      @if (editingFlame) {
+      <label class="setting-row">
+        <span>Flame lit</span>
+        <input
+          #flame
+          type="checkbox"
+          class="switch"
+          [checked]="flameLit"
+          (change)="setFlame(flame.checked)"
+        />
+      </label>
+      }
+      <label class="setting-row">
+        <span>Light enabled</span>
+        <input
+          type="checkbox"
+          class="switch"
+          [ngModel]="propLight.enabled"
+          (ngModelChange)="setLight({ enabled: $event })"
+        />
+      </label>
+      @if (propLight.enabled && (!editingFlame || flameLit)) {
+      <ng-container
+        [ngTemplateOutlet]="lightNumberControl"
+        [ngTemplateOutletContext]="{ $implicit: 'radius' }"
+      />
+      <ng-container
+        [ngTemplateOutlet]="lightNumberControl"
+        [ngTemplateOutletContext]="{ $implicit: 'intensity' }"
+      />
+      <ng-container [ngTemplateOutlet]="ambientControl" />
+      <label class="setting-row">
+        <span>Cast shadows</span>
+        <input
+          type="checkbox"
+          class="switch"
+          [ngModel]="propLight.castShadows"
+          (ngModelChange)="setLight({ castShadows: $event })"
+        />
+      </label>
+      <details class="light-advanced">
+        <summary>Advanced lighting</summary>
+        <label class="setting-row layer-picker">
+          <span>Light type</span>
+          <select
+            #lightType
+            [value]="propLight.type"
+            (change)="setLight({ type: lightType.value === 'directional' ? 'directional' : 'point' })"
+          >
+            <option value="point">Point</option>
+            <option value="directional">Directional</option>
+          </select>
+        </label>
+        <label class="setting-row prop-color">
+          <span>Light color</span>
+          <input
+            #lightColor
+            type="color"
+            [value]="propLight.color"
+            (change)="setLight({ color: lightColor.value })"
+          />
+        </label>
+        @for (field of ['falloff', 'offsetX', 'offsetY']; track field) {
+        <ng-container
+          [ngTemplateOutlet]="lightNumberControl"
+          [ngTemplateOutletContext]="{ $implicit: field }"
+        />
+        }
+        <label class="setting-row">
+          <span>Flicker</span>
+          <input
+            type="checkbox"
+            class="switch"
+            [ngModel]="propLight.flicker.enabled"
+            (ngModelChange)="setLight({ flicker: { ...propLight.flicker, enabled: $event } })"
+          />
+        </label>
+        @if (propLight.flicker.enabled) { @for (field of ['amplitude', 'speed']; track field) {
+        <ng-container
+          [ngTemplateOutlet]="lightNumberControl"
+          [ngTemplateOutletContext]="{ $implicit: field }"
+        />
+        } }
+      </details>
+      }
+    </div>
+    @if (canRotateProp) {
+    <label class="field" for="prop-angle">Rotation (°)</label>
+    <div class="angle-controls">
+      <button
+        type="button"
+        class="button outline"
+        aria-label="Rotate counterclockwise 5 degrees"
+        (click)="rotatePropBy(-5)"
+      >
+        −5°
+      </button>
+      <input
+        #angle
+        id="prop-angle"
+        type="number"
+        step="0.01"
+        [value]="propAngle"
+        (change)="setRotation(angle.valueAsNumber); angle.value = propAngle.toString()"
+        (keydown.enter)="angle.blur()"
+      />
+      <button
+        type="button"
+        class="button outline"
+        aria-label="Rotate clockwise 5 degrees"
+        (click)="rotatePropBy(5)"
+      >
+        +5°
+      </button>
+    </div>
+    <button
+      type="button"
+      class="button outline"
+      (click)="rotate()"
+      title="R turns 45° clockwise. Left Shift+R turns 5° clockwise. Right Shift+R turns 5° counterclockwise."
+    >
+      <app-icon name="rotate" /> Rotate 45°
+    </button>
+    }
+  </div>
+</ng-template>
+
+<ng-template #ambientControl>
+  <label class="setting-row prop-size" title="Darkness for the current day or night setting">
+    <span>Ambient darkness (%)</span>
+    <input
+      #ambient
+      type="number"
+      min="0"
+      max="100"
+      step="1"
+      [value]="ambientPercent"
+      (change)="setAmbientPercent(ambient.valueAsNumber); ambient.value = ambientPercent.toString()"
+      (keydown.enter)="ambient.blur()"
+    />
+  </label>
+</ng-template>
+
+<ng-template #lightNumberControl let-field>
+  @let setting = lightControl(field);
+  <label class="setting-row prop-size">
+    <span>{{ setting.label }}</span>
+    <input
+      #lightValue
+      type="number"
+      [min]="setting.min"
+      [max]="setting.max"
+      [step]="setting.step"
+      [value]="lightNumber(field)"
+      (change)="setLightNumber(field, lightValue.valueAsNumber); lightValue.value = lightNumber(field).toString()"
+      (keydown.enter)="lightValue.blur()"
+    />
+  </label>
+</ng-template>
+
+<dialog
+  #mapDialog
+  class="dialog"
+  [class.generation-dialog]="dialogMode === 'generate'"
+  aria-labelledby="map-dialog-title"
+>
+  <form (ngSubmit)="createMap()">
+    <div class="dialog-heading">
+      <h2 id="map-dialog-title">
+        {{ dialogMode === 'generate' ? 'Generate a location' : 'Create a blank map' }}
+      </h2>
+      <button
+        type="button"
+        class="icon-button"
+        aria-label="Close dialog"
+        (click)="mapDialog.close()"
+      >
+        <app-icon name="close" />
+      </button>
+    </div>
+    @if (dialogMode === 'generate') {
+    <div class="preset-grid" role="group" aria-label="Map preset">
+      @for (option of generationPresets; track option.id) {
+      <button
+        type="button"
+        [class.active]="preset === option.id"
+        [attr.aria-pressed]="preset === option.id"
+        (click)="preset = option.id"
+      >
+        <app-icon [name]="option.icon" /><strong>{{ option.name }}</strong>
+        <small>{{ option.detail }}</small>
+      </button>
+      }
+    </div>
+    }
+    <div class="form-grid">
+      <label class="field"
+        >Width in tiles<input
+          type="number"
+          name="width"
+          [min]="min"
+          [max]="max"
+          step="1"
+          required
+          [(ngModel)]="nextWidth"
+          (ngModelChange)="limitCottageCount()"
+      /></label>
+      <label class="field"
+        >Height in tiles<input
+          type="number"
+          name="height"
+          [min]="min"
+          [max]="max"
+          step="1"
+          required
+          [(ngModel)]="nextHeight"
+          (ngModelChange)="limitCottageCount()"
+      /></label>
+    </div>
+    @if (dialogMode === 'generate') {
+    <div class="form-grid">
+      <label class="field">
+        Seed
+        <span class="seed-field">
+          <input type="text" name="seed" maxlength="100" [(ngModel)]="seed" />
+          <button
+            type="button"
+            class="button outline"
+            aria-label="Randomize seed"
+            title="Randomize seed"
+            (click)="newSeed()"
+          >
+            <app-icon name="dice" />
+          </button>
+        </span>
+      </label>
+      <label class="field">
+        Time of day
+        <select name="generated-time" [(ngModel)]="generation.timeOfDay">
+          <option value="day">Day</option>
+          <option value="night">Night</option>
+        </select>
+      </label>
+    </div>
+    @switch (preset) { @case ('forest') {
+    <fieldset class="generation-options">
+      <legend>Forest settings</legend>
+      <div class="form-grid">
+        <label class="field"
+          >Season
+          <select name="forest-season" [(ngModel)]="generation.forest.season">
+            <option value="spring">Spring</option>
+            <option value="summer">Summer</option>
+            <option value="autumn">Autumn</option>
+            <option value="winter">Winter</option>
+          </select>
+        </label>
+        <label class="field"
+          >Water
+          <select name="forest-water" [(ngModel)]="generation.forest.water">
+            <option value="none">None</option>
+            <option value="lake">Lake</option>
+            <option value="river">River with bridge</option>
+            <option value="both">Lake and river</option>
+          </select>
+        </label>
+        <label class="field"
+          >Cottages
+          <select name="forest-cottages" [(ngModel)]="generation.forest.cottages">
+            @for (label of cottageCountLabels; track label; let count = $index) { @if (count <=
+            cottageLimit) {
+            <option [ngValue]="count">{{ label }}</option>
+            } }
+          </select>
+        </label>
+        <label class="field"
+          >Tree density
+          <select name="forest-trees" [(ngModel)]="generation.forest.trees">
+            <option value="sparse">Sparse</option>
+            <option value="balanced">Balanced</option>
+            <option value="dense">Dense</option>
+          </select>
+        </label>
+      </div>
+      <div class="generation-toggles">
+        <label>
+          <input type="checkbox" name="forest-wildlife" [(ngModel)]="generation.forest.wildlife" />
+          Woodland wildlife
+        </label>
+        <label
+          ><input type="checkbox" name="forest-people" [(ngModel)]="generation.forest.people" />
+          People on the trail</label
+        >
+        <label
+          ><input type="checkbox" name="forest-lanterns" [(ngModel)]="generation.forest.lanterns" />
+          Trail lanterns</label
+        >
+      </div>
+    </fieldset>
+    } @case ('farm') { @let houseLimit = farmHouseLimit;
+    <fieldset class="generation-options">
+      <legend>Farm settings</legend>
+      <div class="form-grid">
+        <label class="field"
+          >Houses
+          <select
+            name="farm-houses"
+            [ngModel]="generation.farm.houses <= houseLimit ? generation.farm.houses : houseLimit"
+            (ngModelChange)="generation.farm.houses = $event"
+          >
+            <option [ngValue]="1">One</option>
+            <option [ngValue]="2">Two</option>
+            <option [ngValue]="3" [disabled]="houseLimit < 3">Three</option>
+            <option [ngValue]="4" [disabled]="houseLimit < 4">Four</option>
+          </select>
+        </label>
+        <label class="field"
+          >Crop fields
+          <select name="farm-fields" [(ngModel)]="generation.farm.fields">
+            <option [ngValue]="0">None</option>
+            <option [ngValue]="1">One</option>
+            <option [ngValue]="2">Two</option>
+            <option [ngValue]="3">Three</option>
+          </select>
+        </label>
+        <label class="field"
+          >Livestock
+          <select name="farm-animals" [(ngModel)]="generation.farm.animals">
+            <option value="none">None</option>
+            <option value="mixed">Mixed animals</option>
+            <option value="cattle">Cattle</option>
+            <option value="sheep">Sheep</option>
+            <option value="pigs">Pigs</option>
+            <option value="poultry">Poultry</option>
+          </select>
+        </label>
+      </div>
+      <div class="generation-toggles">
+        <label
+          ><input type="checkbox" name="farm-barn" [(ngModel)]="generation.farm.barn" /> Barn</label
+        >
+        <label
+          ><input type="checkbox" name="farm-fences" [(ngModel)]="generation.farm.fences" /> Fenced
+          paddock</label
+        >
+      </div>
+    </fieldset>
+    } @case ('dungeon') {
+    <fieldset class="generation-options">
+      <legend>Dungeon settings</legend>
+      <div class="form-grid">
+        <label class="field"
+          >Layout
+          <select name="dungeon-layout" [(ngModel)]="generation.dungeon.layout">
+            <option value="random">Random by seed</option>
+            <option value="chambers">Connected chambers</option>
+            <option value="maze">Chambers and maze</option>
+          </select>
+        </label>
+        <label class="field"
+          >Room sizes
+          <select name="dungeon-room-sizes" [(ngModel)]="generation.dungeon.roomSizes">
+            <option value="random">Random by seed</option>
+            <option value="mixed">Mixed</option>
+            <option value="small">Small rooms</option>
+            <option value="large">Large rooms</option>
+          </select>
+        </label>
+        <label class="field"
+          >Entrance side
+          <select name="dungeon-entrance" [(ngModel)]="generation.dungeon.entrance">
+            <option value="north">North</option>
+            <option value="east">East</option>
+            <option value="south">South</option>
+            <option value="west">West</option>
+          </select>
+        </label>
+        <label class="field"
+          >Room density
+          <select name="dungeon-rooms" [(ngModel)]="generation.dungeon.rooms">
+            <option value="sparse">Sparse</option>
+            <option value="balanced">Balanced</option>
+            <option value="dense">Dense</option>
+          </select>
+        </label>
+        <label class="field"
+          >Wall material
+          <select name="dungeon-walls" [(ngModel)]="generation.dungeon.walls">
+            <option value="stone">Stone</option>
+            <option value="brick">Brick</option>
+            <option value="wood">Wood</option>
+          </select>
+        </label>
+        @if (generation.dungeon.caverns) {
+        <label class="field">
+          Cave lake
+          <select name="dungeon-cave-lake" [(ngModel)]="generation.dungeon.caveLake">
+            <option value="none">Off</option>
+            <option value="random">Random by seed</option>
+            <option value="always">When there’s room</option>
+          </select>
+        </label>
+        }
+      </div>
+      <div class="generation-toggles">
+        <label
+          ><input
+            type="checkbox"
+            name="dungeon-furnishings"
+            [(ngModel)]="generation.dungeon.furnishings"
+          />
+          Furnish rooms</label
+        >
+        <label
+          ><input type="checkbox" name="dungeon-torches" [(ngModel)]="generation.dungeon.torches" />
+          Light rooms</label
+        >
+        <label
+          ><input
+            type="checkbox"
+            name="dungeon-occupants"
+            [(ngModel)]="generation.dungeon.occupants"
+          />
+          Undead occupants</label
+        >
+        <label>
+          <input type="checkbox" name="dungeon-caverns" [(ngModel)]="generation.dungeon.caverns" />
+          Natural cavern
+        </label>
+      </div>
+    </fieldset>
+    } @case ('cave') {
+    <fieldset class="generation-options">
+      <legend>Cave settings</legend>
+      <div class="form-grid">
+        <label class="field">
+          Chamber density
+          <select name="cave-chambers" [(ngModel)]="generation.cave.chambers">
+            <option value="sparse">Sparse</option>
+            <option value="balanced">Balanced</option>
+            <option value="dense">Dense</option>
+          </select>
+        </label>
+        <label class="field">
+          Entrance side
+          <select name="cave-entrance" [(ngModel)]="generation.cave.entrance">
+            <option value="north">North</option>
+            <option value="east">East</option>
+            <option value="south">South</option>
+            <option value="west">West</option>
+          </select>
+        </label>
+        <label class="field">
+          Underground lake
+          <select name="cave-lake" [(ngModel)]="generation.cave.lake">
+            <option value="random">Random by seed</option>
+            <option value="none">Off</option>
+            <option value="always">When there’s room</option>
+          </select>
+        </label>
+      </div>
+      <div class="generation-toggles">
+        <label
+          ><input type="checkbox" name="cave-torches" [(ngModel)]="generation.cave.torches" /> Add
+          torches</label
+        >
+      </div>
+    </fieldset>
+    } @case ('castle') {
+    <fieldset class="generation-options">
+      <legend>Castle settings</legend>
+      <div class="form-grid">
+        <label class="field">
+          Entrance side
+          <select name="castle-entrance" [(ngModel)]="generation.castle.entrance">
+            <option value="north">North</option>
+            <option value="east">East</option>
+            <option value="south">South</option>
+            <option value="west">West</option>
+          </select>
+        </label>
+      </div>
+      <div class="generation-toggles">
+        <label
+          ><input
+            type="checkbox"
+            name="castle-furnishings"
+            [(ngModel)]="generation.castle.furnishings"
+          />
+          Furnish rooms</label
+        >
+        <label
+          ><input type="checkbox" name="castle-guards" [(ngModel)]="generation.castle.guards" /> Add
+          guards</label
+        >
+        <label>
+          <input type="checkbox" name="castle-moat" [(ngModel)]="generation.castle.moat" />
+          Moat and drawbridge
+        </label>
+      </div>
+    </fieldset>
+    } @case ('city') {
+    <fieldset class="generation-options">
+      <legend>City settings</legend>
+      <div class="form-grid">
+        <label class="field"
+          >Building density
+          <select name="city-buildings" [(ngModel)]="generation.city.buildings">
+            <option value="sparse">Sparse</option>
+            <option value="balanced">Balanced</option>
+            <option value="dense">Dense</option>
+          </select>
+        </label>
+        <label class="field">
+          Fountain
+          <select name="city-fountain" [(ngModel)]="generation.city.fountain">
+            <option value="random">Random</option>
+            <option value="always">Always</option>
+            <option value="none">None</option>
+          </select>
+        </label>
+      </div>
+      <div class="generation-toggles">
+        <label>
+          <input type="checkbox" name="city-port" [(ngModel)]="generation.city.port" />
+          Port city
+        </label>
+        <label>
+          <input type="checkbox" name="city-river" [(ngModel)]="generation.city.river" />
+          River
+        </label>
+        <label
+          ><input type="checkbox" name="city-walls" [(ngModel)]="generation.city.walls" /> City
+          walls and gates</label
+        >
+        <label
+          ><input type="checkbox" name="city-market" [(ngModel)]="generation.city.market" /> Market
+          square</label
+        >
+        <label>
+          <input type="checkbox" name="city-town-hall" [(ngModel)]="generation.city.townHall" />
+          Town hall
+        </label>
+        <label
+          ><input type="checkbox" name="city-people" [(ngModel)]="generation.city.people" />
+          Townsfolk</label
+        >
+        <label
+          ><input type="checkbox" name="city-lanterns" [(ngModel)]="generation.city.lanterns" />
+          Street lanterns</label
+        >
+      </div>
+    </fieldset>
+    } } }
+    <div class="dialog-actions">
+      <button type="button" class="button outline" (click)="mapDialog.close()">Cancel</button>
+      <button type="submit" class="button primary">
+        <app-icon [name]="dialogMode === 'generate' ? 'spark' : 'plus'" /> {{ dialogMode ===
+        'generate' ? 'Generate map' : 'Create map' }}
+      </button>
+    </div>
+  </form>
+</dialog>
+
+<dialog #exportDialog class="dialog" aria-labelledby="export-dialog-title">
+  <form (ngSubmit)="exportMap(exportGridInput.checked)">
+    <div class="dialog-heading">
+      <h2 id="export-dialog-title">Export full map</h2>
+      <button
+        type="button"
+        class="icon-button"
+        aria-label="Close export"
+        (click)="exportDialog.close()"
+      >
+        <app-icon name="close" />
+      </button>
+    </div>
+    <p class="quiet">
+      {{ doc.width * doc.cellSize }} × {{ doc.height * doc.cellSize }} px · PNG · {{ nightMode ?
+      'Night' : 'Day' }}
+    </p>
+    <label class="setting-row export-setting"
+      ><span>Include grid</span><input type="checkbox" #exportGridInput class="switch"
+    /></label>
+    <div class="dialog-actions">
+      <button type="button" class="button outline" (click)="exportDialog.close()">Cancel</button>
+      <button type="submit" class="button primary" [disabled]="exporting">
+        <app-icon name="download" /> {{ exporting ? 'Exporting…' : 'Download PNG' }}
+      </button>
+    </div>
+  </form>
+</dialog>
+
+@if (message) {
+<div class="notice" role="status">{{ message }}</div>
+}
