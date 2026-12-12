@@ -1,5 +1,6 @@
 import { paintBridge } from './bridge-art';
 import { paintCart } from './cart-art';
+import { boundedCanvasDensity } from './canvas-limits';
 import { catalog, isCatalogKind, isCreatureKind, isOutdoorKind } from './catalog';
 import { CityWallGeometry, cityWallGeometry } from './city-wall-geometry';
 import { paintCreature } from './creature-art';
@@ -370,6 +371,7 @@ function drawTerrain(
   palette: HTMLCanvasElement,
   trackMask: HTMLCanvasElement,
   trackScratch: HTMLCanvasElement,
+  density: number,
 ): void {
   const tracks = drawGroundColors(ctx, doc, palette);
   for (let y = 0; y < doc.height; y++) {
@@ -416,7 +418,7 @@ function drawTerrain(
       }
     }
   }
-  paintMaskedTracks(ctx, tracks, trackMask, trackScratch);
+  paintMaskedTracks(ctx, tracks, trackMask, trackScratch, density);
 }
 
 function tree(ctx: Paint, pine: boolean): void {
@@ -1076,6 +1078,7 @@ export function painter() {
   let terrainSeason: LocationDocument['season'];
   let terrainWidth = 0;
   let terrainHeight = 0;
+  let hasTileCache = false;
   let waterDoc: LocationDocument | undefined;
   let hasWater = false;
   let reliefDoc: LocationDocument | undefined;
@@ -1096,6 +1099,7 @@ export function painter() {
   function paintLayer(ctx: Paint, doc: LocationDocument, layer: MapLayer): void {
     switch (layer) {
       case 'terrain': {
+        const density = boundedCanvasDensity(doc.width, doc.height, 48);
         if (
           terrain !== doc.terrain ||
           terrainMoss !== doc.terrainMoss ||
@@ -1103,19 +1107,24 @@ export function painter() {
           terrainWidth !== doc.width ||
           terrainHeight !== doc.height
         ) {
-          const density = 48;
           tiles.width = doc.width * density;
           tiles.height = doc.height * density;
-          const tileContext = tiles.getContext('2d')!;
-          tileContext.scale(density, density);
-          drawTerrain(tileContext, doc, palette, trackMask, trackScratch);
+          const tileContext = tiles.getContext('2d');
+          hasTileCache = tileContext !== null;
+          if (tileContext) {
+            tileContext.scale(density, density);
+            drawTerrain(tileContext, doc, palette, trackMask, trackScratch, density);
+          } else {
+            tiles.width = tiles.height = 1;
+          }
           terrain = doc.terrain;
           terrainMoss = doc.terrainMoss;
           terrainSeason = doc.season;
           terrainWidth = doc.width;
           terrainHeight = doc.height;
         }
-        ctx.drawImage(tiles, 0, 0, doc.width, doc.height);
+        if (hasTileCache) ctx.drawImage(tiles, 0, 0, doc.width, doc.height);
+        else drawTerrain(ctx, doc, palette, trackMask, trackScratch, Math.min(density, 12));
         if (
           reliefDoc?.elevation !== doc.elevation ||
           reliefDoc?.width !== doc.width ||

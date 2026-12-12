@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { maxCanvasPixels, boundedCanvasDensity } from '../src/app/canvas-limits';
 import { blankLocation } from '../src/app/location';
 import { MapSurface } from '../src/app/surface';
 
@@ -93,5 +94,23 @@ describe('map surface rendering', () => {
     expect(base).toHaveBeenCalledTimes(2);
     expect(effects).toHaveBeenCalledTimes(2);
     surface.destroy();
+  });
+
+  it('rejects oversized export before requesting sprites or creating a canvas', async () => {
+    const createElement = vi.fn();
+    vi.stubGlobal('document', { createElement });
+    const surface = new MapSurface(host, blankLocation(100, 100));
+    mocks.loadMapSprites.mockClear();
+    await expect(surface.exportPng(false)).rejects.toThrow('4800 × 4800 PNG');
+    expect(mocks.loadMapSprites).not.toHaveBeenCalled();
+    expect(createElement).not.toHaveBeenCalled();
+    surface.destroy();
+  });
+
+  it('keeps terrain and track density within the canvas area at the maximum map size', () => {
+    expect(boundedCanvasDensity(34, 24, 48)).toBe(48);
+    const density = boundedCanvasDensity(100, 100, 48);
+    expect((100 * density) ** 2).toBeLessThanOrEqual(maxCanvasPixels);
+    expect((100 * (density + 1)) ** 2).toBeGreaterThan(maxCanvasPixels);
   });
 });

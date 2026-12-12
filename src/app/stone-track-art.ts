@@ -127,8 +127,8 @@ export function paintMaskedTracks(
   tracks: StoneTrackMask[],
   mask: HTMLCanvasElement,
   scratch: HTMLCanvasElement,
+  resolution: number,
 ): void {
-  const resolution = 48;
   for (const { kind, x, y, width, height, image } of tracks) {
     mask.width = image.width;
     mask.height = image.height;

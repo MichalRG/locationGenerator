@@ -1,5 +1,6 @@
 import Konva from 'konva/lib/Core';
 import { paintDoor, paintProp, painter, tracePropOutline } from './art';
+import { maxCanvasPixels } from './canvas-limits';
 import { traceFloor } from './floor-art';
 import { ambientDarkness } from './lighting';
 import {
@@ -251,6 +252,9 @@ export class MapSurface {
     const doc = this.doc;
     const width = doc.width * doc.cellSize;
     const height = doc.height * doc.cellSize;
+    if (width * height > maxCanvasPixels) {
+      throw new Error(`The ${width} × ${height} PNG exceeds the portable canvas size limit.`);
+    }
     await Promise.all(loadMapSprites(doc.props));
     const canvas = document.createElement('canvas');
     canvas.width = width;
