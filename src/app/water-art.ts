@@ -41,13 +41,64 @@ function sampleBit(x: number, y: number): number {
   return 1 << ((y % samples) * samples + (x % samples));
 }
 
-export function drawWater(canvas: HTMLCanvasElement, doc: LocationDocument): void {
+export function drawWater(canvas: HTMLCanvasElement, doc: LocationDocument, time?: number): void {
   const density = 16;
-  canvas.width = doc.width * density;
-  canvas.height = doc.height * density;
+  const width = doc.width * density;
+  const height = doc.height * density;
+  let cached = waterCoverage.get(canvas);
+  if (
+    !cached ||
+    cached.doc.terrain !== doc.terrain ||
+    cached.doc.water !== doc.water ||
+    cached.doc.width !== doc.width ||
+    cached.doc.height !== doc.height
+  ) {
+    cached = { doc, pixels: coveragePixels(doc, density, width, height) };
+    waterCoverage.set(canvas, cached);
+  }
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext('2d')!;
-  const image = ctx.createImageData(canvas.width, canvas.height);
-  const { data, width, height } = image;
+  const image = ctx.createImageData(width, height);
+  const { data } = image;
+  const phase = time ?? 0;
+  for (let py = 0; py < height; py++) {
+    const y = (py + 0.5) / density;
+    for (let px = 0; px < width; px++) {
+      const coverage = cached.pixels[py * width + px];
+      if (coverage === 0) continue;
+      const x = (px + 0.5) / density;
+      const deep = coverage ** 2;
+      const current =
+        5 * Math.sin(x * 1.9 - y * 1.4 + phase * 0.7) +
+        4 * Math.cos(y * 2.5 + x * 0.62 - phase * 0.6);
+      const wave = Math.sin(y * 29 - phase * 2.8 + Math.sin(x * 2.3 - y) * 1.5);
+      const crest =
+        Math.max(0, Math.sin(x * 5 + y * 3.9 - phase * 0.8) - 0.38) *
+        Math.max(0, wave - 0.77) *
+        115;
+      const index = (py * width + px) * 4;
+      data[index] = 100 - 56 * deep + current + crest;
+      data[index + 1] = 149 - 39 * deep + current + crest;
+      data[index + 2] = 139 - 6 * deep + current + crest;
+      data[index + 3] = 255 * Math.min(1, coverage * 1.36);
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+}
+
+const waterCoverage = new WeakMap<
+  HTMLCanvasElement,
+  { doc: LocationDocument; pixels: Float64Array }
+>();
+
+function coveragePixels(
+  doc: LocationDocument,
+  density: number,
+  width: number,
+  height: number,
+): Float64Array {
+  const pixels = new Float64Array(width * height);
   const { terrain, water } = doc;
   const spans = Array.from({ length: doc.height }, () => ({ left: doc.width, right: 0 }));
   for (const [index, tile] of terrain.entries()) {
@@ -79,18 +130,8 @@ export function drawWater(canvas: HTMLCanvasElement, doc: LocationDocument): voi
       const top = sample(ix, iy) * (1 - u) + sample(ix + 1, iy) * u;
       const bottom = sample(ix, iy + 1) * (1 - u) + sample(ix + 1, iy + 1) * u;
       const coverage = top * (1 - v) + bottom * v;
-      if (coverage === 0) continue;
-
-      const deep = coverage ** 2;
-      const current = 5 * Math.sin(x * 1.9 - y * 1.4) + 4 * Math.cos(y * 2.5 + x * 0.62);
-      const wave = Math.sin(y * 29 + Math.sin(x * 2.3 - y) * 1.5);
-      const crest = Math.max(0, Math.sin(x * 5 + y * 3.9) - 0.38) * Math.max(0, wave - 0.77) * 115;
-      const index = (py * width + px) * 4;
-      data[index] = 100 - 56 * deep + current + crest;
-      data[index + 1] = 149 - 39 * deep + current + crest;
-      data[index + 2] = 139 - 6 * deep + current + crest;
-      data[index + 3] = 255 * Math.min(1, coverage * 1.36);
+      pixels[py * width + px] = coverage;
     }
   }
-  ctx.putImageData(image, 0, 0);
+  return pixels;
 }

@@ -28,6 +28,7 @@ import {
   FloorMaterial,
   FloorRegion,
   LocationDocument,
+  animationSettings,
   MapLayer,
   Point,
   Prop,
@@ -1081,6 +1082,7 @@ export function painter() {
   let hasTileCache = false;
   let waterDoc: LocationDocument | undefined;
   let hasWater = false;
+  let waterTime: number | undefined;
   let reliefDoc: LocationDocument | undefined;
   let hasRelief = false;
   let lightingDoc: LocationDocument | undefined;
@@ -1096,7 +1098,7 @@ export function painter() {
   let stairs: Map<string, StairFlight>;
   let orderedProps: Record<PropLayer, Prop[]>;
 
-  function paintLayer(ctx: Paint, doc: LocationDocument, layer: MapLayer): void {
+  function paintLayer(ctx: Paint, doc: LocationDocument, layer: MapLayer, time?: number): void {
     switch (layer) {
       case 'terrain': {
         const density = boundedCanvasDensity(doc.width, doc.height, 48);
@@ -1139,11 +1141,13 @@ export function painter() {
           waterDoc?.water !== doc.water ||
           waterDoc?.terrain !== doc.terrain ||
           waterDoc?.width !== doc.width ||
-          waterDoc.height !== doc.height
+          waterDoc.height !== doc.height ||
+          waterTime !== time
         ) {
           hasWater =
             doc.terrain.includes('water') || (doc.water?.some((tile) => tile > 0) ?? false);
-          if (hasWater) drawWater(water, doc);
+          if (hasWater) drawWater(water, doc, time);
+          waterTime = time;
           waterDoc = doc;
         }
         if (hasWater) ctx.drawImage(water, 0, 0, doc.width, doc.height);
@@ -1247,6 +1251,8 @@ export function painter() {
 
   function effects(ctx: Paint, doc: LocationDocument, grid: boolean, time?: number): void {
     prepare(doc);
+    const settings = animationSettings(doc);
+    if (!settings.enabled || !settings.lights) time = undefined;
     if (
       doc.shadows &&
       (shadowDoc?.walls !== doc.walls ||
@@ -1280,7 +1286,9 @@ export function painter() {
     ctx.restore();
   }
 
-  function base(ctx: Paint, doc: LocationDocument, ghost?: Prop): void {
+  function base(ctx: Paint, doc: LocationDocument, ghost?: Prop, time?: number): void {
+    const settings = animationSettings(doc);
+    if (!settings.enabled || !settings.water) time = undefined;
     prepare(doc);
     ctx.save();
     ctx.beginPath();
@@ -1289,7 +1297,7 @@ export function painter() {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     for (const layer of doc.layers) {
-      paintLayer(ctx, doc, layer);
+      paintLayer(ctx, doc, layer, time);
       if (ghost && propLayer(ghost) === layer) {
         ctx.save();
         ctx.globalAlpha = 0.65;
@@ -1310,7 +1318,16 @@ export function painter() {
       prepare(doc);
       return lights.length > 0;
     },
-    animates(doc: LocationDocument): boolean {
+    animates(doc: LocationDocument, channel?: 'water' | 'lights'): boolean {
+      const settings = animationSettings(doc);
+      if (!settings.enabled) return false;
+      if (
+        channel !== 'lights' &&
+        settings.water &&
+        (doc.terrain.includes('water') || doc.water?.some((tile) => tile > 0))
+      )
+        return true;
+      if (channel === 'water' || !settings.lights) return false;
       prepare(doc);
       return lights.some(({ source }) => source.flicker.enabled && source.flicker.amplitude > 0);
     },
