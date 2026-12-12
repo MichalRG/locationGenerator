@@ -44,6 +44,7 @@ export class MapSurface {
   private readonly reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
   private frame?: number;
   private lightTime?: number;
+  private waterTime?: number;
   private baseDirty = true;
   private effectsDirty = true;
   private overlayDirty = true;
@@ -82,7 +83,7 @@ export class MapSurface {
         ctx.shadowBlur = 18 * Konva.pixelRatio;
         ctx.fillRect(0, 0, this.doc.width, this.doc.height);
         ctx.shadowBlur = 0;
-        this.paint.base(ctx, this.doc, this.ghost);
+        this.paint.base(ctx, this.doc, this.ghost, this.waterTime);
         ctx.restore();
       },
     });
@@ -215,7 +216,7 @@ export class MapSurface {
   }
 
   private requestFrame(): void {
-    this.frame ??= requestAnimationFrame(this.render);
+    if (!this.destroyed) this.frame ??= requestAnimationFrame(this.render);
   }
 
   private readonly drawForMotionPreference = () => {
@@ -225,12 +226,21 @@ export class MapSurface {
 
   private readonly render = (timestamp: number): void => {
     this.frame = undefined;
+    if (this.destroyed) return;
     const time = timestamp / 1000;
-    const animating = !this.reduceMotion.matches && this.paint.animates(this.doc);
-    if (animating && (this.lightTime === undefined || time - this.lightTime >= 1 / 35)) {
+    const waterAnimating = !this.reduceMotion.matches && this.paint.animates(this.doc, 'water');
+    const lightsAnimating = !this.reduceMotion.matches && this.paint.animates(this.doc, 'lights');
+    if (waterAnimating && (this.waterTime === undefined || time - this.waterTime >= 1 / 35)) {
+      this.waterTime = time;
+      this.baseDirty = this.effectsDirty = true;
+    } else if (!waterAnimating && this.waterTime !== undefined) {
+      this.waterTime = undefined;
+      this.baseDirty = this.effectsDirty = true;
+    }
+    if (lightsAnimating && (this.lightTime === undefined || time - this.lightTime >= 1 / 35)) {
       this.lightTime = time;
       this.effectsDirty = true;
-    } else if (!animating && this.lightTime !== undefined) {
+    } else if (!lightsAnimating && this.lightTime !== undefined) {
       this.lightTime = undefined;
       this.effectsDirty = true;
     }
@@ -238,7 +248,7 @@ export class MapSurface {
     if (this.effectsDirty) this.lightLayer.draw();
     if (this.overlayDirty) this.overlayLayer.draw();
     this.baseDirty = this.effectsDirty = this.overlayDirty = false;
-    if (animating) this.requestFrame();
+    if (waterAnimating || lightsAnimating) this.requestFrame();
   };
 
   destroy(): void {
