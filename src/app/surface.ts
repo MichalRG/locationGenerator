@@ -1,3 +1,4 @@
+import { RiverFlowPath } from './location';
 import Konva from 'konva/lib/Core';
 import { paintDoor, paintProp, painter, tracePropOutline } from './art';
 import { maxCanvasPixels } from './canvas-limits';
@@ -23,6 +24,13 @@ import { SelectionBox } from './selection';
 import { paintWall, paintWindow } from './wall-art';
 
 export interface Preview {
+  waterGuidance?: {
+    paths: RiverFlowPath[];
+    draft?: Point[];
+    selected?: string;
+    inactive: string[];
+    missing: Point[];
+  };
   floor?: FloorRegion;
   room?: Room;
   wall?: Wall;
@@ -83,7 +91,9 @@ export class MapSurface {
         ctx.shadowBlur = 18 * Konva.pixelRatio;
         ctx.fillRect(0, 0, this.doc.width, this.doc.height);
         ctx.shadowBlur = 0;
-        this.paint.base(ctx, this.doc, this.ghost, this.waterTime);
+        this.paint.base(ctx, this.doc, this.ghost, this.waterTime, {
+          pixelsPerTile: this.scale * Konva.pixelRatio,
+        });
         ctx.restore();
       },
     });
@@ -350,6 +360,40 @@ export class MapSurface {
       }
     }
     ctx.setLineDash([0.13, 0.09]);
+    if (preview.waterGuidance) {
+      ctx.save();
+      ctx.setLineDash([]);
+      const guidance = preview.waterGuidance;
+      ctx.fillStyle = '#ffbc3330';
+      for (const p of guidance.missing) ctx.fillRect(p.x, p.y, 0.25, 0.25);
+      const drawPath = (points: Point[], color: string, handles: boolean) => {
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = 2 / this.scale;
+        for (let i = 1; i < points.length; i++) {
+          const a = points[i - 1],
+            b = points[i];
+          segment(a, b);
+          const angle = Math.atan2(b.y - a.y, b.x - a.x),
+            size = 9 / this.scale;
+          const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+          for (const offset of [-0.5, 0.5])
+            segment(mid, {
+              x: mid.x - Math.cos(angle + offset) * size,
+              y: mid.y - Math.sin(angle + offset) * size,
+            });
+        }
+        if (handles) for (const p of points) ring(p, 5 / this.scale);
+      };
+      for (const path of guidance.paths)
+        drawPath(
+          path.points,
+          guidance.inactive.includes(path.id) ? '#ffbc33' : '#b2f6ff',
+          path.id === guidance.selected,
+        );
+      if (guidance.draft) drawPath(guidance.draft, '#ffffff', true);
+      ctx.restore();
+    }
     if (preview.marquee) {
       const { x, y, width, height } = preview.marquee;
       frame(x, y, width, height);

@@ -69,3 +69,23 @@ npm run build
 ```
 
 The production build is written to `dist/location-generator/browser`. Tests use the `tests/*.test.ts` naming pattern. No coverage threshold is configured.
+
+### Water profiles and downstream guidance
+
+The Animations panel offers one **River**, **Lake**, or **Sea** profile for the whole map. Choosing a profile does not turn on Flowing water. New maps and version 1 projects without water settings use calm Lake defaults. Defaults (Flow speed / Wave intensity / Foam intensity / Turbulence) are River **65 / 25 / 35 / 30%**, Lake **15 / 15 / 5 / 5%**, and Sea **45 / 65 / 60 / 25%**. Wind defaults to **90°**. Changing profile preserves numeric values you have explicitly edited; omitted values use that profile's defaults.
+
+- **Flow speed** (0–100%) controls all temporal movement; zero freezes the surface.
+- **Wave intensity** (0–100%) controls wave amplitude; zero suppresses waves.
+- **Foam intensity** (0–100%) controls shoreline and obstacle foam; zero removes foam.
+- **Turbulence** (0–100%) controls irregular deviations and swirls; zero removes them.
+- **Wind direction** (0–360°) is the travel heading for Lake ripples and Sea swells: 0° north, 90° east, increasing clockwise; 360° equals 0°. River direction comes from authored paths, independently of wind.
+
+For River, choose **Draw downstream path**, click vertices in downstream order through bends, and choose **Finish path**. Start a branch on an existing vertex to snap it to the shared route. Use **Edit path** to reveal draggable handles; insert or remove vertices with the panel buttons, or remove the whole path. A completed path or drag is one undo step. Escape or a cancelled pointer restores an unfinished gesture; changing tools, opening another map, or undo/redo discards unfinished paths. Numeric sliders preview immediately and commit on release.
+
+Every segment must stay in connected painted water. A path crossing dry ground is inactive in its entirety, shown with amber arrows. Amber water marks regions without valid guidance. These regions retain depth shading and local surface movement but have no downstream streaks; independently valid paths keep flowing. Repair the painted channel or move the path vertices to reactivate it. Structurally valid disconnected paths remain saved and loadable.
+
+River currents use local guidance and shoreline depth rather than translating a texture over the map. Lake movement is slow and sheltered beside vegetation, rocks and enclosed bays. Sea swells have secondary ripples, shallow crests and staggered coastal foam. Raise the Sea speed, waves, turbulence and foam controls together for storm-like conditions. Rocks and boats use local transformed elliptical approximations; bridges use discrete supports rather than blocking water under the entire deck. These are stylized procedural effects, not a fluid simulation or sprite-pixel collision.
+
+Water coverage is independent of settings and paths. Full tiles and partial water masks share the same clipping silhouette. Zooming out fades small ripples and foam; zooming back in restores them. Geometry, shoreline depth, base shading and image buffers are cached between animation frames. The six internal composition components are base coverage, depth shading, surface, shoreline waves, foam and environmental interactions; component tuning is internal, with only the five main controls exposed.
+
+Water configuration and paths use normal undo/redo, project save/open and browser autosave, including zero values. Optional version 1 JSON fields are `waterSettings` (partial profile and numeric settings) and `riverFlowPaths` (unique IDs and ordered map-coordinate points). Guidance is bounded to 20,000 total points. Reduced motion, master disable or water disable pauses movement while keeping saved configuration; lights remain independent, and closing the panel keeps enabled animation running. PNG exports always use a deterministic static phase and fixed map resolution, regardless of preview time or zoom. Older editors may ignore or discard these optional fields and may not display or preserve the new water behavior.

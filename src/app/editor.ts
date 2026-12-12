@@ -1,3 +1,6 @@
+import { WaterProfile, WaterSettings, waterSettings } from './location';
+import { buildWaterGeometry } from './water-geometry';
+import { buildRiverFlow } from './water-flow';
 import { NgTemplateOutlet } from '@angular/common';
 import {
   AfterViewInit,
@@ -1210,6 +1213,156 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     this.update({ ...this.doc, timeOfDay: this.nightMode ? 'day' : 'night' });
   }
 
+  private waterDraft?: Point[];
+  selectedWaterPath?: string;
+  private waterVertex?: number;
+  private waterPointer?: number;
+  private waterSlider = false;
+  private waterGeometry?: ReturnType<typeof buildWaterGeometry>;
+  private waterGeometryKey?: [
+    LocationDocument['terrain'],
+    LocationDocument['water'],
+    number,
+    number,
+  ];
+  private waterGuidanceFlow?: ReturnType<typeof buildRiverFlow>;
+  private waterGuidancePaths?: LocationDocument['riverFlowPaths'];
+  readonly waterControls = [
+    { key: 'flowSpeed', label: 'Flow speed', max: 100 },
+    { key: 'waveIntensity', label: 'Wave intensity', max: 100 },
+    { key: 'foamIntensity', label: 'Foam intensity', max: 100 },
+    { key: 'turbulence', label: 'Turbulence', max: 100 },
+    { key: 'windDirection', label: 'Wind direction', max: 360 },
+  ] as const;
+  get water(): WaterSettings {
+    return waterSettings(this.doc);
+  }
+  get authoringWater(): boolean {
+    return this.waterDraft !== undefined;
+  }
+  setWaterProfile(profile: WaterProfile): void {
+    this.cancelGesture();
+    if (this.water.profile !== profile)
+      this.update({ ...this.doc, waterSettings: { ...this.doc.waterSettings, profile } });
+  }
+  setWaterSetting(key: Exclude<keyof WaterSettings, 'profile'>, value: number): void {
+    if (!Number.isFinite(value)) return;
+    value = Math.max(0, Math.min(key === 'windDirection' ? 360 : 100, value));
+    if (this.water[key] !== value) {
+      const next = { ...this.doc, waterSettings: { ...this.doc.waterSettings, [key]: value } };
+      if (this.waterSlider) {
+        this.history.update(next);
+        this.refresh();
+      } else this.update(next);
+    }
+  }
+  beginWaterSetting(): void {
+    if (this.waterSlider) return;
+    this.cancelGesture();
+    this.history.begin();
+    this.waterSlider = true;
+  }
+  cancelWaterSetting(): void {
+    this.cancelGesture();
+  }
+  waterSettingKey(event: KeyboardEvent): void {
+    if (
+      [
+        'ArrowLeft',
+        'ArrowRight',
+        'ArrowUp',
+        'ArrowDown',
+        'Home',
+        'End',
+        'PageUp',
+        'PageDown',
+      ].includes(event.key)
+    )
+      this.beginWaterSetting();
+  }
+  finishWaterSetting(): void {
+    if (!this.waterSlider) return;
+    this.history.finish();
+    this.waterSlider = false;
+    this.autosave();
+  }
+  beginWaterPath(): void {
+    this.cancelGesture();
+    this.selectedWaterPath = undefined;
+    this.waterDraft = [];
+    this.refresh();
+  }
+  finishWaterPath(): void {
+    const points = this.waterDraft;
+    const count = (this.doc.riverFlowPaths ?? []).reduce((n, p) => n + p.points.length, 0);
+    this.waterDraft = undefined;
+    if (points && points.length >= 2 && count + points.length <= 20000) {
+      const path = { id: this.id(), points };
+      this.selectedWaterPath = path.id;
+      this.update({ ...this.doc, riverFlowPaths: [...(this.doc.riverFlowPaths ?? []), path] });
+    } else this.refresh();
+  }
+  selectWaterPath(id: string): void {
+    this.cancelGesture();
+    this.selectedWaterPath = id;
+    this.refresh();
+  }
+  removeWaterPath(id: string): void {
+    this.cancelGesture();
+    this.selectedWaterPath = undefined;
+    this.update({
+      ...this.doc,
+      riverFlowPaths: (this.doc.riverFlowPaths ?? []).filter((p) => p.id !== id),
+    });
+  }
+  removeWaterVertex(index: number): void {
+    const path = this.doc.riverFlowPaths?.find((p) => p.id === this.selectedWaterPath);
+    if (!path || path.points.length <= 2 || index < 0 || index >= path.points.length) return;
+    const points = path.points.filter((_, i) => i !== index);
+    if (points.some((p, i) => i > 0 && p.x === points[i - 1].x && p.y === points[i - 1].y)) return;
+    this.update({
+      ...this.doc,
+      riverFlowPaths: this.doc.riverFlowPaths!.map((p) => (p === path ? { ...p, points } : p)),
+    });
+  }
+  insertWaterVertex(index: number): void {
+    const path = this.doc.riverFlowPaths?.find((p) => p.id === this.selectedWaterPath);
+    if (!path || index < 0 || index >= path.points.length - 1) return;
+    const a = path.points[index],
+      b = path.points[index + 1];
+    const points = [...path.points];
+    points.splice(index + 1, 0, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    this.update({
+      ...this.doc,
+      riverFlowPaths: this.doc.riverFlowPaths!.map((p) => (p === path ? { ...p, points } : p)),
+    });
+  }
+  private snappedWaterPoint(point: Point): Point {
+    const p = this.clamp(point);
+    return (
+      this.doc.riverFlowPaths
+        ?.flatMap((path) => path.points)
+        .find((v) => Math.hypot(v.x - p.x, v.y - p.y) < 8 / (this.surface?.scale ?? 48)) ?? p
+    );
+  }
+  private moveWaterVertex(point: Point): void {
+    if (this.waterVertex === undefined) return;
+    const vertex = this.waterVertex,
+      p = this.snappedWaterPoint(point);
+    const selected = this.doc.riverFlowPaths?.find((path) => path.id === this.selectedWaterPath);
+    if (selected?.points.some((v, i) => Math.abs(i - vertex) === 1 && v.x === p.x && v.y === p.y))
+      return;
+    this.history.update({
+      ...this.doc,
+      riverFlowPaths: this.doc.riverFlowPaths?.map((path) =>
+        path.id === this.selectedWaterPath
+          ? { ...path, points: path.points.map((v, i) => (i === vertex ? p : v)) }
+          : path,
+      ),
+    });
+    this.refresh();
+  }
+
   get animation(): AnimationSettings {
     return animationSettings(this.doc);
   }
@@ -1235,6 +1388,8 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     ) {
       document.getElementById('animation-toggle')?.focus();
     }
+    if (!this.showAnimationPanel) this.cancelGesture();
+    this.refresh();
   }
 
   setShadows(enabled: boolean): void {
@@ -1373,6 +1528,30 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   }
 
   pointerDown(event: PointerEvent): void {
+    if (this.surface && event.button === 0 && (this.waterDraft || this.selectedWaterPath)) {
+      const point = this.surface.at(this.screenPoint(event));
+      if (!this.onMap(point)) return;
+      event.preventDefault();
+      if (this.waterDraft) {
+        const p = this.snappedWaterPoint(point),
+          last = this.waterDraft.at(-1);
+        if (!last || last.x !== p.x || last.y !== p.y) this.waterDraft.push(p);
+        this.refresh();
+        return;
+      }
+      const path = this.doc.riverFlowPaths?.find((p) => p.id === this.selectedWaterPath);
+      const index =
+        path?.points.findIndex(
+          (p) => Math.hypot(p.x - point.x, p.y - point.y) < 10 / this.surface!.scale,
+        ) ?? -1;
+      if (index >= 0) {
+        this.history.begin();
+        this.waterVertex = index;
+        this.waterPointer = event.pointerId;
+        this.host.nativeElement.setPointerCapture(event.pointerId);
+      }
+      return;
+    }
     if (!this.surface || this.pointerId !== undefined || ![0, 1].includes(event.button)) return;
     const screen = this.screenPoint(event);
     const map = this.surface.at(screen);
@@ -1491,6 +1670,11 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   }
 
   pointerMove(event: PointerEvent): void {
+    if (this.waterPointer === event.pointerId && this.surface) {
+      this.moveWaterVertex(this.surface.at(this.screenPoint(event)));
+      return;
+    }
+    if (this.waterDraft || this.selectedWaterPath) return;
     if (!this.surface || (this.pointerId !== undefined && this.pointerId !== event.pointerId))
       return;
     const screen = this.screenPoint(event);
@@ -1555,6 +1739,17 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   }
 
   pointerUp(event: PointerEvent): void {
+    if (this.waterPointer === event.pointerId && this.surface) {
+      this.moveWaterVertex(this.surface.at(this.screenPoint(event)));
+      this.history.finish();
+      this.waterPointer = undefined;
+      this.waterVertex = undefined;
+      this.host.nativeElement.releasePointerCapture(event.pointerId);
+      this.autosave();
+      this.refresh();
+      return;
+    }
+    if (this.waterDraft || this.selectedWaterPath) return;
     if (!this.surface || event.pointerId !== this.pointerId) return;
     this.pointerMove(event);
     const map = this.surface.at(this.screenPoint(event));
@@ -1590,7 +1785,8 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   }
 
   pointerCancel(event: PointerEvent): void {
-    if (event.pointerId === this.pointerId) this.cancelGesture();
+    if (event.pointerId === this.pointerId || event.pointerId === this.waterPointer)
+      this.cancelGesture();
   }
 
   pointerLeave(): void {
@@ -2137,6 +2333,11 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     )
       return;
     const key = event.key.toLowerCase();
+    if (this.waterDraft && key === 'enter') {
+      event.preventDefault();
+      this.finishWaterPath();
+      return;
+    }
     if (event.ctrlKey || event.metaKey) {
       if (key === 'z' || key === 'y') {
         event.preventDefault();
@@ -2685,11 +2886,54 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     this.surface.selections = this.selections;
     this.surface.resizeSelection = this.tool === 'select';
     this.surface.grid = this.grid;
+    if (this.showAnimationPanel || this.waterDraft || this.selectedWaterPath) {
+      const key = this.waterGeometryKey;
+      if (
+        !key ||
+        key[0] !== this.doc.terrain ||
+        key[1] !== this.doc.water ||
+        key[2] !== this.doc.width ||
+        key[3] !== this.doc.height
+      ) {
+        this.waterGeometryKey = [this.doc.terrain, this.doc.water, this.doc.width, this.doc.height];
+        this.waterGeometry = buildWaterGeometry(this.doc);
+        this.waterGuidanceFlow = undefined;
+      }
+      const geometry = this.waterGeometry!;
+      const paths = this.doc.riverFlowPaths ?? [];
+      if (!this.waterGuidanceFlow || this.waterGuidancePaths !== this.doc.riverFlowPaths) {
+        this.waterGuidancePaths = this.doc.riverFlowPaths;
+        this.waterGuidanceFlow = buildRiverFlow(geometry, paths, []);
+      }
+      const flow = this.waterGuidanceFlow;
+      this.preview.waterGuidance = {
+        paths,
+        draft: this.waterDraft,
+        selected: this.selectedWaterPath,
+        inactive: paths.filter((p) => !flow.activePaths.has(p.id)).map((p) => p.id),
+        missing:
+          this.water.profile === 'river'
+            ? Array.from({ length: geometry.coverage.length }, (_, i) => i)
+                .filter((i) => geometry.coverage[i] && !flow.guidedRegions.has(geometry.regions[i]))
+                .map((i) => ({
+                  x: (i % geometry.width) / 4,
+                  y: Math.floor(i / geometry.width) / 4,
+                }))
+            : [],
+      };
+    } else delete this.preview.waterGuidance;
     this.surface.preview = this.preview;
     this.surface.draw();
   }
 
   private cancelGesture(): void {
+    if (this.waterPointer !== undefined)
+      this.host.nativeElement.releasePointerCapture(this.waterPointer);
+    this.waterPointer = undefined;
+    this.waterVertex = undefined;
+    this.waterDraft = undefined;
+    this.selectedWaterPath = undefined;
+    this.waterSlider = false;
     if (this.pointerId !== undefined && this.host.nativeElement.hasPointerCapture(this.pointerId)) {
       this.host.nativeElement.releasePointerCapture(this.pointerId);
     }

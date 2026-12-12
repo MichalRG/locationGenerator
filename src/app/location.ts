@@ -465,6 +465,32 @@ export function propScaleAxes(prop: PropScale): Point {
   return { x: prop.scaleX ?? scale, y: prop.scaleY ?? scale };
 }
 
+export type WaterProfile = 'river' | 'lake' | 'sea';
+export interface WaterSettings {
+  profile: WaterProfile;
+  flowSpeed: number;
+  waveIntensity: number;
+  foamIntensity: number;
+  turbulence: number;
+  windDirection: number;
+}
+export interface RiverFlowPath {
+  id: string;
+  points: Point[];
+}
+export function waterSettings(doc: LocationDocument): WaterSettings {
+  const profile = doc.waterSettings?.profile ?? 'lake';
+  const values = { river: [65, 25, 35, 30], lake: [15, 15, 5, 5], sea: [45, 65, 60, 25] }[profile];
+  return {
+    profile,
+    flowSpeed: doc.waterSettings?.flowSpeed ?? values[0],
+    waveIntensity: doc.waterSettings?.waveIntensity ?? values[1],
+    foamIntensity: doc.waterSettings?.foamIntensity ?? values[2],
+    turbulence: doc.waterSettings?.turbulence ?? values[3],
+    windDirection: doc.waterSettings?.windDirection ?? 90,
+  };
+}
+
 export interface AnimationSettings {
   enabled: boolean;
   water: boolean;
@@ -490,6 +516,8 @@ export interface LocationDocument {
   ambientDarkness?: Partial<Record<'day' | 'night', number>>;
   shadows?: boolean;
   animation?: Partial<AnimationSettings>;
+  waterSettings?: Partial<WaterSettings>;
+  riverFlowPaths?: RiverFlowPath[];
   terrain: Terrain[];
   terrainMoss?: boolean[];
   // One bit per water sample within each terrain tile.
@@ -823,6 +851,17 @@ function layerOrderIs(value: unknown, names: readonly string[]): boolean {
   );
 }
 
+function validWaterSettings(value: unknown): boolean {
+  return (
+    record(value) &&
+    (value.profile === undefined || ['river', 'lake', 'sea'].includes(value.profile as string)) &&
+    ['flowSpeed', 'waveIntensity', 'foamIntensity', 'turbulence', 'windDirection'].every(
+      (key) =>
+        value[key] === undefined || numberIn(value[key], 0, key === 'windDirection' ? 360 : 100),
+    )
+  );
+}
+
 function validAnimationSettings(value: unknown): boolean {
   return (
     record(value) &&
@@ -849,6 +888,7 @@ function isLocation(value: unknown): value is LocationDocument {
         (value.ambientDarkness.day !== undefined && !numberIn(value.ambientDarkness.day, 0, 1)) ||
         (value.ambientDarkness.night !== undefined &&
           !numberIn(value.ambientDarkness.night, 0, 1)))) ||
+    (value.waterSettings !== undefined && !validWaterSettings(value.waterSettings)) ||
     (value.animation !== undefined && !validAnimationSettings(value.animation)) ||
     (value.shadows !== undefined && typeof value.shadows !== 'boolean') ||
     !(value.seed === null || (typeof value.seed === 'string' && value.seed.length <= 100))
@@ -857,6 +897,31 @@ function isLocation(value: unknown): value is LocationDocument {
   const { width, height, terrain } = value;
   const onMap = (item: unknown): item is Point =>
     record(item) && numberIn(item.x, 0, width) && numberIn(item.y, 0, height);
+  if (value.riverFlowPaths !== undefined) {
+    if (!Array.isArray(value.riverFlowPaths)) return false;
+    const ids = new Set<string>();
+    let total = 0;
+    for (const path of value.riverFlowPaths) {
+      if (
+        !record(path) ||
+        typeof path.id !== 'string' ||
+        !path.id.trim() ||
+        ids.has(path.id) ||
+        !Array.isArray(path.points) ||
+        path.points.length < 2 ||
+        !path.points.every(onMap)
+      )
+        return false;
+      ids.add(path.id);
+      const points: Point[] = path.points;
+      total += points.length;
+      if (
+        total > 20000 ||
+        points.some((p, i) => i > 0 && p.x === points[i - 1].x && p.y === points[i - 1].y)
+      )
+        return false;
+    }
+  }
   const ring = (points: unknown): points is Point[] =>
     Array.isArray(points) && points.length >= 3 && points.every(onMap);
   if (

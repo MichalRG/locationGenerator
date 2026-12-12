@@ -1579,6 +1579,63 @@
       (change)="setAnimationSetting('lights', lightAnimation.checked)"
     />
   </label>
+  <label class="setting-row"
+    ><span>Water profile</span>
+    <select
+      #waterProfile
+      [value]="water.profile"
+      (change)="setWaterProfile($any(waterProfile.value))"
+    >
+      <option value="river">River</option>
+      <option value="lake">Lake</option>
+      <option value="sea">Sea</option>
+    </select>
+  </label>
+  @for (control of waterControls; track control.key) {
+  <label class="water-control"
+    ><span
+      >{{control.label}}
+      <output>{{water[control.key]}}{{control.key === 'windDirection' ? '°' : '%'}}</output></span
+    >
+    <input
+      #waterValue
+      type="range"
+      min="0"
+      [max]="control.max"
+      [value]="water[control.key]"
+      (pointerdown)="beginWaterSetting()"
+      (keydown)="waterSettingKey($event)"
+      (blur)="finishWaterSetting()"
+      (input)="setWaterSetting(control.key, +waterValue.value)"
+      (change)="finishWaterSetting()"
+      (pointercancel)="cancelWaterSetting()"
+      (keydown.escape)="cancelWaterSetting(); $event.stopPropagation()"
+    />
+  </label>
+  } @if (water.profile === 'river') {
+  <p>
+    Click vertices in downstream order. Shared vertices create branches. Unguided water keeps local
+    movement without current streaks.
+  </p>
+  <button class="button" (click)="beginWaterPath()">Draw downstream path</button>
+  @if (authoringWater) { <button class="button" (click)="finishWaterPath()">Finish path</button> }
+  @for (path of doc.riverFlowPaths ?? []; track path.id; let n = $index) {
+  <div class="setting-row">
+    <button class="button subtle" (click)="selectWaterPath(path.id)">Edit path {{n+1}}</button>
+    <button class="button subtle" (click)="removeWaterPath(path.id)">Remove path {{n+1}}</button>
+  </div>
+  @if (selectedWaterPath === path.id) {
+  <p>Drag the handles to edit direction.</p>
+  @for (point of path.points; track $index; let vertex = $index) {
+  <div class="setting-row">
+    <span>Vertex {{vertex+1}}</span> @if (vertex < path.points.length-1) {
+    <button class="button subtle" (click)="insertWaterVertex(vertex)">Insert after</button> } @if
+    (path.points.length > 2) {
+    <button class="button subtle" (click)="removeWaterVertex(vertex)">Remove</button> }
+  </div>
+  } } }
+  <p>Amber arrows indicate a path disconnected by dry ground. Amber water has no valid guidance.</p>
+  }
   <p>Saved with this map. Your reduced-motion preference pauses animation.</p>
 </section>
 }

@@ -1180,3 +1180,16 @@ input[type='number'],
     max-height: calc(100dvh - 24px);
   }
 }
+
+.water-control {
+  display: grid;
+  gap: 0.35rem;
+  margin-block: 0.8rem;
+}
+.water-control > span {
+  display: flex;
+  justify-content: space-between;
+}
+.water-control input {
+  width: 100%;
+}

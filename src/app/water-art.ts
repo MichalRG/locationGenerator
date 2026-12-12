@@ -1,4 +1,12 @@
-import { LocationDocument, Point, waterSamplesPerTile } from './location';
+import {
+  buildWaterGeometry,
+  deriveWaterInteractions,
+  waterCell,
+  WaterInteraction,
+} from './water-geometry';
+import { buildRiverFlow } from './water-flow';
+import { sampleWaterEffects, WaterFields } from './water-effects';
+import { LocationDocument, Point, waterSettings, waterSamplesPerTile } from './location';
 
 const samples = waterSamplesPerTile;
 
@@ -41,55 +49,139 @@ function sampleBit(x: number, y: number): number {
   return 1 << ((y % samples) * samples + (x % samples));
 }
 
-export function drawWater(canvas: HTMLCanvasElement, doc: LocationDocument, time?: number): void {
-  const density = 16;
-  const width = doc.width * density;
-  const height = doc.height * density;
+export interface WaterRenderOptions {
+  pixelsPerTile: number;
+}
+export function drawWater(
+  canvas: HTMLCanvasElement,
+  doc: LocationDocument,
+  time?: number,
+  options?: WaterRenderOptions,
+): void {
+  const density = 16,
+    width = doc.width * density,
+    height = doc.height * density;
+  const ctx = canvas.getContext('2d')!;
   let cached = waterCoverage.get(canvas);
   if (
     !cached ||
-    cached.doc.terrain !== doc.terrain ||
-    cached.doc.water !== doc.water ||
-    cached.doc.width !== doc.width ||
-    cached.doc.height !== doc.height
+    cached.terrain !== doc.terrain ||
+    cached.water !== doc.water ||
+    cached.width !== width ||
+    cached.height !== height
   ) {
-    cached = { doc, pixels: coveragePixels(doc, density, width, height) };
+    const geometry = buildWaterGeometry(doc);
+    const interactions = deriveWaterInteractions(doc);
+    cached = {
+      terrain: doc.terrain,
+      water: doc.water,
+      width,
+      height,
+      pixels: coveragePixels(doc, density, width, height),
+      base: new Float32Array(width * height * 3),
+      dynamicDensity: Math.min(8, Math.max(4, Math.floor(400 / Math.max(doc.width, doc.height)))),
+      dynamic: new Float32Array(
+        doc.width *
+          doc.height *
+          Math.min(8, Math.max(4, Math.floor(400 / Math.max(doc.width, doc.height)))) ** 2,
+      ),
+      image: ctx.createImageData(width, height),
+      fields: {
+        geometry,
+        interactions,
+        interactionIndex: indexInteractions(interactions, doc.width, doc.height),
+        flow: buildRiverFlow(geometry, doc.riverFlowPaths ?? [], interactions),
+      },
+      props: doc.props,
+      paths: doc.riverFlowPaths,
+    };
+    for (let py = 0; py < height; py++)
+      for (let px = 0; px < width; px++) {
+        const pixel = py * width + px;
+        const cell = waterCell(geometry, { x: (px + 0.5) / density, y: (py + 0.5) / density });
+        const deep = 1 - Math.exp(-(cell < 0 ? 0 : geometry.distance[cell]) / 2);
+        cached.base[pixel * 3] = 100 - 56 * deep;
+        cached.base[pixel * 3 + 1] = 149 - 39 * deep;
+        cached.base[pixel * 3 + 2] = 139 - 6 * deep;
+      }
     waterCoverage.set(canvas, cached);
+  }
+  if (cached.props !== doc.props || cached.paths !== doc.riverFlowPaths) {
+    const interactions =
+      cached.props !== doc.props ? deriveWaterInteractions(doc) : cached.fields.interactions;
+    cached.fields = {
+      geometry: cached.fields.geometry,
+      interactions,
+      interactionIndex: indexInteractions(interactions, doc.width, doc.height),
+      flow: buildRiverFlow(cached.fields.geometry, doc.riverFlowPaths ?? [], interactions),
+    };
+    cached.props = doc.props;
+    cached.paths = doc.riverFlowPaths;
   }
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d')!;
-  const image = ctx.createImageData(width, height);
-  const { data } = image;
-  const phase = time ?? 0;
-  for (let py = 0; py < height; py++) {
-    const y = (py + 0.5) / density;
+  const settings = waterSettings(doc),
+    data = cached.image.data;
+  data.fill(0);
+  // The coverage remains density 16. A separate bounded dynamic field avoids
+  // evaluating every procedural layer at all 2.56 million export pixels.
+  const dynamicDensity = cached.dynamicDensity,
+    dw = doc.width * dynamicDensity,
+    dh = doc.height * dynamicDensity;
+  for (let y = 0; y < dh; y++)
+    for (let x = 0; x < dw; x++) {
+      const point = { x: (x + 0.5) / dynamicDensity, y: (y + 0.5) / dynamicDensity };
+      const effect = sampleWaterEffects(
+        cached.fields,
+        settings,
+        point,
+        time ?? 0,
+        options?.pixelsPerTile ?? doc.cellSize,
+      );
+      cached.dynamic[y * dw + x] =
+        effect.surface + effect.shoreline + effect.foam + effect.interaction;
+    }
+  for (let py = 0; py < height; py++)
     for (let px = 0; px < width; px++) {
-      const coverage = cached.pixels[py * width + px];
-      if (coverage === 0) continue;
-      const x = (px + 0.5) / density;
-      const deep = coverage ** 2;
-      const current =
-        5 * Math.sin(x * 1.9 - y * 1.4 + phase * 0.7) +
-        4 * Math.cos(y * 2.5 + x * 0.62 - phase * 0.6);
-      const wave = Math.sin(y * 29 - phase * 2.8 + Math.sin(x * 2.3 - y) * 1.5);
-      const crest =
-        Math.max(0, Math.sin(x * 5 + y * 3.9 - phase * 0.8) - 0.38) *
-        Math.max(0, wave - 0.77) *
-        115;
-      const index = (py * width + px) * 4;
-      data[index] = 100 - 56 * deep + current + crest;
-      data[index + 1] = 149 - 39 * deep + current + crest;
-      data[index + 2] = 139 - 6 * deep + current + crest;
+      const pixel = py * width + px,
+        coverage = cached.pixels[pixel];
+      if (!coverage) continue;
+      const dx = Math.max(0, Math.min(dw - 1, ((px + 0.5) / density) * dynamicDensity - 0.5));
+      const dy = Math.max(0, Math.min(dh - 1, ((py + 0.5) / density) * dynamicDensity - 0.5));
+      const x0 = Math.floor(dx),
+        y0 = Math.floor(dy),
+        x1 = Math.min(dw - 1, x0 + 1),
+        y1 = Math.min(dh - 1, y0 + 1);
+      const u = dx - x0,
+        v = dy - y0,
+        dynamic = cached.dynamic;
+      const light =
+        (dynamic[y0 * dw + x0] * (1 - u) + dynamic[y0 * dw + x1] * u) * (1 - v) +
+        (dynamic[y1 * dw + x0] * (1 - u) + dynamic[y1 * dw + x1] * u) * v;
+      const index = pixel * 4;
+      data[index] = cached.base[pixel * 3] + light;
+      data[index + 1] = cached.base[pixel * 3 + 1] + light;
+      data[index + 2] = cached.base[pixel * 3 + 2] + light;
       data[index + 3] = 255 * Math.min(1, coverage * 1.36);
     }
-  }
-  ctx.putImageData(image, 0, 0);
+  ctx.putImageData(cached.image, 0, 0);
 }
-
 const waterCoverage = new WeakMap<
   HTMLCanvasElement,
-  { doc: LocationDocument; pixels: Float64Array }
+  {
+    terrain: LocationDocument['terrain'];
+    water: LocationDocument['water'];
+    width: number;
+    height: number;
+    pixels: Float64Array;
+    base: Float32Array;
+    dynamic: Float32Array;
+    dynamicDensity: number;
+    image: ImageData;
+    fields: WaterFields;
+    props: LocationDocument['props'];
+    paths: LocationDocument['riverFlowPaths'];
+  }
 >();
 
 function coveragePixels(
@@ -134,4 +226,31 @@ function coveragePixels(
     }
   }
   return pixels;
+}
+
+function indexInteractions(
+  interactions: WaterInteraction[],
+  width: number,
+  height: number,
+): Map<number, WaterInteraction[]> {
+  const index = new Map<number, WaterInteraction[]>();
+  for (const item of interactions) {
+    const radius = Math.max(item.radiusX, item.radiusY) + 0.9;
+    for (
+      let y = Math.max(0, Math.floor(item.center.y - radius));
+      y < Math.min(height, Math.ceil(item.center.y + radius));
+      y++
+    )
+      for (
+        let x = Math.max(0, Math.floor(item.center.x - radius));
+        x < Math.min(width, Math.ceil(item.center.x + radius));
+        x++
+      ) {
+        const key = y * width + x;
+        const cell = index.get(key);
+        if (cell) cell.push(item);
+        else index.set(key, [item]);
+      }
+  }
+  return index;
 }

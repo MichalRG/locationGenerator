@@ -1,3 +1,5 @@
+import { waterSettings } from './location';
+import { WaterRenderOptions } from './water-art';
 import { paintBridge } from './bridge-art';
 import { paintCart } from './cart-art';
 import { boundedCanvasDensity } from './canvas-limits';
@@ -1083,6 +1085,8 @@ export function painter() {
   let waterDoc: LocationDocument | undefined;
   let hasWater = false;
   let waterTime: number | undefined;
+  let waterScale: number | undefined;
+  let renderOptions: WaterRenderOptions | undefined;
   let reliefDoc: LocationDocument | undefined;
   let hasRelief = false;
   let lightingDoc: LocationDocument | undefined;
@@ -1142,11 +1146,16 @@ export function painter() {
           waterDoc?.terrain !== doc.terrain ||
           waterDoc?.width !== doc.width ||
           waterDoc.height !== doc.height ||
+          waterDoc?.waterSettings !== doc.waterSettings ||
+          waterDoc?.riverFlowPaths !== doc.riverFlowPaths ||
+          waterDoc?.props !== doc.props ||
+          waterScale !== renderOptions?.pixelsPerTile ||
           waterTime !== time
         ) {
           hasWater =
             doc.terrain.includes('water') || (doc.water?.some((tile) => tile > 0) ?? false);
-          if (hasWater) drawWater(water, doc, time);
+          if (hasWater) drawWater(water, doc, time, renderOptions);
+          waterScale = renderOptions?.pixelsPerTile;
           waterTime = time;
           waterDoc = doc;
         }
@@ -1286,7 +1295,14 @@ export function painter() {
     ctx.restore();
   }
 
-  function base(ctx: Paint, doc: LocationDocument, ghost?: Prop, time?: number): void {
+  function base(
+    ctx: Paint,
+    doc: LocationDocument,
+    ghost?: Prop,
+    time?: number,
+    options?: WaterRenderOptions,
+  ): void {
+    renderOptions = options;
     const settings = animationSettings(doc);
     if (!settings.enabled || !settings.water) time = undefined;
     prepare(doc);
@@ -1324,6 +1340,7 @@ export function painter() {
       if (
         channel !== 'lights' &&
         settings.water &&
+        waterSettings(doc).flowSpeed > 0 &&
         (doc.terrain.includes('water') || doc.water?.some((tile) => tile > 0))
       )
         return true;
