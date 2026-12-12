@@ -270,6 +270,41 @@ export type TextileKind = keyof typeof textileColors;
 export function isTextile(kind: PropKind): kind is TextileKind {
   return Object.hasOwn(textileColors, kind);
 }
+export const propFabricFields = {
+  chair: 'cushionColor',
+  bed: 'blanketColor',
+  carpet: 'textileColor',
+  curtains: 'textileColor',
+} as const;
+export type FabricKind = keyof typeof propFabricFields;
+const fabricFields = [...new Set(Object.values(propFabricFields))];
+
+export function propFabricKind(kind: PropKind): FabricKind | undefined {
+  if (kind === 'chair' || isTextile(kind)) return kind;
+  if (kind === 'bed' || kind === 'double-bed' || kind === 'cradle') return 'bed';
+  return undefined;
+}
+
+function propFabricField(kind: PropKind) {
+  const fabric = propFabricKind(kind);
+  return fabric && propFabricFields[fabric];
+}
+
+export function changePropKind(prop: Prop, kind: PropKind): Prop {
+  const next = { ...prop, kind };
+  const allowedField = propFabricField(kind);
+  for (const field of fabricFields) {
+    if (field !== allowedField) delete next[field];
+  }
+  return next;
+}
+
+function validPropFabric(kind: PropKind, prop: Record<string, unknown>): boolean {
+  const allowedField = propFabricField(kind);
+  return fabricFields.every(
+    (field) => prop[field] === undefined || (field === allowedField && isPropColor(prop[field])),
+  );
+}
 export const wallTorchSize = { width: 0.3, height: 0.53 } as const;
 export function isWallLight(kind: PropKind): boolean {
   return kind === 'wall-torch' || kind === 'wall-lantern' || isCandleSconce(kind);
@@ -863,13 +898,7 @@ function isLocation(value: unknown): value is LocationDocument {
         (item.scaleX === undefined || numberIn(item.scaleX, minPropScale, maxPropScale)) &&
         (item.scaleY === undefined || numberIn(item.scaleY, minPropScale, maxPropScale)) &&
         (item.layer === undefined || member(item.layer, propLayers)) &&
-        (item.cushionColor === undefined ||
-          (item.kind === 'chair' && isPropColor(item.cushionColor))) &&
-        (item.blanketColor === undefined ||
-          ((item.kind === 'bed' || item.kind === 'double-bed' || item.kind === 'cradle') &&
-            isPropColor(item.blanketColor))) &&
-        (item.textileColor === undefined ||
-          (isTextile(item.kind) && isPropColor(item.textileColor))) &&
+        validPropFabric(item.kind, item) &&
         (item.lit === undefined || (isLight(item.kind) && typeof item.lit === 'boolean')) &&
         (item.lightIntensity === undefined ||
           (isLight(item.kind) && integerIn(item.lightIntensity, 0, 100))) &&

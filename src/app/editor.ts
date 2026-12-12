@@ -88,6 +88,7 @@ import {
   boulderKinds,
   bridgeKinds,
   canHangWeapon,
+  changePropKind,
   bushKinds,
   cartKinds,
   decodeLocation,
@@ -101,6 +102,7 @@ import {
   doorOnWall,
   doorRotations,
   encodeLocation,
+  FabricKind,
   fireKinds,
   fireplaceKinds,
   FloorMaterial,
@@ -116,7 +118,6 @@ import {
   isPropColor,
   isPropLayer,
   isStoneTrack,
-  isTextile,
   weaponKinds,
   WeaponKind,
   LocationDocument,
@@ -137,6 +138,8 @@ import {
   mountedPropPose,
   Point,
   propKinds,
+  propFabricFields,
+  propFabricKind,
   Prop,
   PropKind,
   PropLayer,
@@ -155,7 +158,6 @@ import {
   tableKinds,
   Terrain,
   terrains,
-  TextileKind,
   textileColors,
   torchKinds,
   treeKinds,
@@ -503,7 +505,11 @@ const propGroups = [
   { id: 'creatures', label: 'Creatures', kinds: creatures },
 ] as const;
 type PropGroup = (typeof propGroups)[number]['id'];
-type FabricKind = 'chair' | 'bed' | TextileKind;
+const defaultFabricColors: Record<FabricKind, string> = {
+  chair: defaultCushionColor,
+  bed: defaultBlanketColor,
+  ...textileColors,
+};
 const lightNumbers = {
   radius: { label: 'Light radius (px)', min: 1, max: maxLightRadius, step: 1 },
   intensity: { label: 'Light intensity (%)', min: 0, max: 100, step: 1 },
@@ -715,11 +721,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   prop: PropKind = 'oak';
   propRotation = 0;
   propScale = 1;
-  private readonly draftFabric: Record<FabricKind, string> = {
-    chair: defaultCushionColor,
-    bed: defaultBlanketColor,
-    ...textileColors,
-  };
+  private readonly draftFabric = { ...defaultFabricColors };
   private draftLit = true;
   private draftLight?: LightSettings;
   randomPropRotation = false;
@@ -923,19 +925,14 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     return isStickyStorage(kind) || isOven(kind);
   }
   get fabricKind(): FabricKind | undefined {
-    const kind = this.editingPropKind;
-    if (kind === 'chair') return 'chair';
-    if (isTextile(kind)) return kind;
-    return kind === 'bed' || kind === 'double-bed' || kind === 'cradle' ? 'bed' : undefined;
+    return propFabricKind(this.editingPropKind);
   }
   get fabricColor(): string {
     const kind = this.fabricKind;
     if (!kind) return '';
     const prop = this.chosenProp;
     if (!prop) return this.draftFabric[kind];
-    if (kind === 'bed') return prop.blanketColor ?? defaultBlanketColor;
-    if (kind === 'chair') return prop.cushionColor ?? defaultCushionColor;
-    return prop.textileColor ?? textileColors[kind];
+    return prop[propFabricFields[kind]] ?? defaultFabricColors[kind];
   }
   readonly fabricLabels: Record<FabricKind, string> = {
     chair: 'Cushion color',
@@ -1650,37 +1647,18 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
       return;
     }
     if (prop.kind === kind) return;
-    const next = { ...prop, kind, rotation: hasFixedOrientation(kind) ? 0 : prop.rotation };
-    if (kind === 'stool') delete next.cushionColor;
-    if ((isFireplace(kind) || isWallDecoration(kind) || isOven(kind)) && prop.mount) {
-      const { mount } = prop;
-      const wall = this.doc.walls.find(({ id }) => id === mount.wallId);
-      const scale = propScaleAxes(prop);
-      if (
-        !wall ||
-        !wallItemFits(
-          this.doc,
-          wall,
-          mount.position,
-          (rectangularPropSize(kind)!.width * scale.x) / 2,
-        )
-      ) {
-        this.notify('This prop needs more space along the wall.');
-        return;
-      }
-      const pose = mountedPropPose(wall, mount, next, kind);
-      if (!this.onMap(pose)) {
-        this.notify('This prop would extend beyond the map.');
-        return;
-      }
-      this.replaceProp(
-        prop,
-        { ...next, ...pose },
-        'Move the prop clear of nearby objects before changing its type.',
-      );
+    const next = changePropKind(prop, kind);
+    if (hasFixedOrientation(kind)) next.rotation = 0;
+    if (
+      prop.mount &&
+      (isWallLight(kind) || isFireplace(kind) || isWallDecoration(kind) || isOven(kind))
+    ) {
+      const mounted = resizedPropPlacement(this.doc, next, this.stickyProps);
+      if (mounted) this.replaceProp(prop, mounted);
+      else this.notify('There isn’t room for this variant at the current wall attachment.');
       return;
     }
-    if (kind === 'wall-torch' || isOven(kind)) {
+    if (isWallLight(kind) || isOven(kind)) {
       const mounted = wallPropOnWall(
         this.doc,
         next,
@@ -1890,9 +1868,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     if (color === this.fabricColor) return;
     const prop = this.chosenProp;
     if (prop) {
-      const field =
-        kind === 'chair' ? 'cushionColor' : kind === 'bed' ? 'blanketColor' : 'textileColor';
-      this.replaceProp(prop, { ...prop, [field]: color });
+      this.replaceProp(prop, { ...prop, [propFabricFields[kind]]: color });
     } else if (this.tool === 'prop') {
       this.draftFabric[kind] = color;
       this.refreshPreview();
@@ -2490,12 +2466,9 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     };
     if (this.propScale !== 1) draft.scale = this.propScale;
     if (this.draftPropLayer) draft.layer = this.draftPropLayer;
-    if (draft.kind === 'chair' && this.draftFabric.chair !== defaultCushionColor)
-      draft.cushionColor = this.draftFabric.chair;
-    if (this.fabricKind === 'bed' && this.draftFabric.bed !== defaultBlanketColor)
-      draft.blanketColor = this.draftFabric.bed;
-    if (isTextile(draft.kind) && this.draftFabric[draft.kind] !== textileColors[draft.kind])
-      draft.textileColor = this.draftFabric[draft.kind];
+    const fabric = propFabricKind(draft.kind);
+    if (fabric && this.draftFabric[fabric] !== defaultFabricColors[fabric])
+      draft[propFabricFields[fabric]] = this.draftFabric[fabric];
     if (isFlameProp(draft.kind) && !this.draftLit) draft.lit = false;
     if (this.draftLight) draft.light = this.draftLight;
     const position = this.propPosition(draft, this.propMountsToWall);
