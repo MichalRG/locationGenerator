@@ -323,6 +323,7 @@ export const lightKinds = [
   'ceiling-chandelier',
   'square-lantern',
   'wall-lantern',
+  'hanging-lantern-post',
   'lighthouse',
   'lighthouse-beacon',
   'brazier',
@@ -379,6 +380,7 @@ export interface Wall {
   material?: WallMaterial;
   thickness?: number;
   moss?: boolean;
+  crenellated?: boolean;
 }
 
 export const wallMaterials = ['stone', 'wood', 'brick', 'rock', 'rock-face'] as const;
@@ -388,9 +390,10 @@ export type WallType = (typeof wallTypes)[number];
 export const defaultWallThickness = 0.17;
 export const minWallThickness = 0.08;
 export const maxWallThickness = 0.6;
-export const minCityWallThickness = 1.5;
+export const minCityWallThickness = 0.5;
 export const maxCityWallThickness = 6;
 export const defaultCityWallThickness = 2.5;
+export const generatedCityWallThickness = 1.5;
 export const cityParapetWidth = 0.24;
 
 export interface FloorRegion {
@@ -582,6 +585,10 @@ export function wallLength(wall: Wall): number {
 
 export function wallThickness(wall: Wall): number {
   return wall.thickness ?? (wall.type === 'city' ? defaultCityWallThickness : defaultWallThickness);
+}
+
+export function cityWallParapetWidth(wall: Wall): number {
+  return cityParapetWidth * Math.min(1, wallThickness(wall));
 }
 
 const wallAngles = [0, 30, 45, 60, 90, 120, 135, 150, 180, 210, 225, 240, 270, 300, 315, 330];
@@ -1004,6 +1011,8 @@ function isLocation(value: unknown): value is LocationDocument {
         (item.start.x !== item.end.x || item.start.y !== item.end.y) &&
         (item.type === undefined || member(item.type, wallTypes)) &&
         (item.moss === undefined || (item.type === 'city' && typeof item.moss === 'boolean')) &&
+        (item.crenellated === undefined ||
+          (item.type === 'city' && typeof item.crenellated === 'boolean')) &&
         (item.material === undefined || member(item.material, wallMaterials)) &&
         (item.thickness === undefined ||
           (item.type === 'city'

@@ -369,6 +369,7 @@ const propFamilies: readonly { name: string; kinds: readonly PropKind[] }[] = [
   { name: 'Boulder', kinds: boulderKinds },
   { name: 'Fire', kinds: fireKinds },
   { name: 'Torch', kinds: torchKinds },
+  { name: 'Stone gatehouse', kinds: ['stone-gatehouse', 'open-stone-gatehouse'] },
   { name: 'Candle sconce', kinds: candleSconceKinds },
   { name: 'Basket', kinds: basketKinds },
   { name: 'Cart', kinds: [...cartKinds, ...wagonSpriteKinds] },
@@ -705,6 +706,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   private draftWallMaterial: WallMaterial = 'stone';
   private draftWallType: WallType = 'building';
   private draftCityMoss = false;
+  private draftCrenellated = false;
   private draftItemMounted = false;
   private draftPropLayer?: PropLayer;
   private readonly draftWallThickness: Record<WallType, number> = {
@@ -1123,6 +1125,9 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   get wallType(): WallType {
     return this.chosenWall ? (this.chosenWall.type ?? 'building') : this.draftWallType;
   }
+  get wallCrenellated(): boolean {
+    return this.chosenWall ? this.chosenWall.crenellated === true : this.draftCrenellated;
+  }
   get minWallWidth(): number {
     return this.wallType === 'city' ? minCityWallThickness : minWallThickness * 100;
   }
@@ -1441,7 +1446,24 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
       type,
       thickness: this.draftWallThickness[type],
       moss: (type === 'city' && this.draftCityMoss) || undefined,
+      crenellated: (type === 'city' && this.draftCrenellated) || undefined,
     });
+  }
+
+  setWallCrenellated(enabled: boolean): void {
+    if (this.wallType !== 'city' || enabled === this.wallCrenellated) return;
+    const wall = this.chosenWall;
+    if (wall) {
+      this.update({
+        ...this.doc,
+        walls: this.doc.walls.map((item) =>
+          item === wall ? { ...wall, crenellated: enabled || undefined } : item,
+        ),
+      });
+    } else {
+      this.draftCrenellated = enabled;
+      this.refreshPreview();
+    }
   }
 
   setWallWidth(value: number): void {
@@ -2768,6 +2790,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
       material: this.draftWallMaterial,
       thickness: this.draftWallThickness[this.draftWallType],
       ...(this.draftWallType === 'city' && this.draftCityMoss && { moss: true }),
+      ...(this.draftWallType === 'city' && this.draftCrenellated && { crenellated: true }),
     };
   }
 

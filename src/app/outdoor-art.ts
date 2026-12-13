@@ -1,5 +1,10 @@
 import { FieldKind, OutdoorKind } from './catalog';
 import { paintCollapsedRubble, paintFountain } from './dungeon-detail-art';
+import {
+  paintHangingLanternPost,
+  paintRoundStoneTower,
+  paintStoneGatehouse,
+} from './fortification-art';
 import { ellipse, line, noise, panel } from './prop-art';
 
 type Paint = CanvasRenderingContext2D;
@@ -202,6 +207,16 @@ function paintDockPiling(ctx: Paint): void {
 
 export function paintOutdoor(ctx: Paint, kind: OutdoorKind, lit: boolean): void {
   switch (kind) {
+    case 'hanging-lantern-post':
+      paintHangingLanternPost(ctx, lit);
+      break;
+    case 'stone-gatehouse':
+    case 'open-stone-gatehouse':
+      paintStoneGatehouse(ctx, kind === 'stone-gatehouse');
+      break;
+    case 'round-stone-tower':
+      paintRoundStoneTower(ctx);
+      break;
     case 'collapsed-rubble':
       paintCollapsedRubble(ctx);
       break;

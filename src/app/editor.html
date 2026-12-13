@@ -805,7 +805,19 @@
       (keydown.enter)="width.blur()"
     />
   </label>
-  @if (wallType === 'city') { <ng-container [ngTemplateOutlet]="mossControls" /> }
+  @if (wallType === 'city') {
+  <label class="setting-row">
+    <span>Crenellated parapets</span>
+    <input
+      #crenellated
+      type="checkbox"
+      class="switch"
+      [checked]="wallCrenellated"
+      (change)="setWallCrenellated(crenellated.checked)"
+    />
+  </label>
+  <ng-container [ngTemplateOutlet]="mossControls" />
+  }
 </ng-template>
 
 <ng-template #doorMaterialControls>

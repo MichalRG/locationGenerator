@@ -42,6 +42,10 @@ import { interiorCatalog } from './interior-sprites';
 type Listing = readonly [name: string, width: number, height: number];
 
 export const outdoorCatalog = {
+  'hanging-lantern-post': ['Hanging lantern post', 0.79, 1.03],
+  'stone-gatehouse': ['Barred stone gatehouse', 4.8, 2.8],
+  'open-stone-gatehouse': ['Open stone gatehouse', 4.8, 2.8],
+  'round-stone-tower': ['Round stone tower', 2.45, 2.45],
   'collapsed-rubble': ['Collapsed rubble', 0.94, 1.12],
   lighthouse: ['Lighthouse', 2.08, 2.08],
   'lighthouse-beacon': ['Lighthouse beacon', 0.74, 0.74],

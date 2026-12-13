@@ -4,7 +4,7 @@ import { InteriorRugKind } from './interior-sprites';
 import {
   LocationDocument,
   maxPropScale,
-  minCityWallThickness,
+  generatedCityWallThickness,
   minPropScale,
   Point,
   Prop,
@@ -183,7 +183,7 @@ export function addCityCastle(
   const frontY = north ? y : y + height;
   const rearY = north ? y + height : y;
   const gateX = x + width / 2;
-  const battlement = { ...stone, type: 'city', thickness: minCityWallThickness } as const;
+  const battlement = { ...stone, type: 'city', thickness: generatedCityWallThickness } as const;
   const turret = { ...battlement, thickness: 2.55 };
   for (const edge of [x, x + width]) {
     addWall(doc, { x: edge, y }, { x: edge, y: y + 0.95 }, turret);
@@ -215,7 +215,7 @@ export function addCityCastle(
 
   const hallDepth = Math.floor(height / 2);
   const divisionY = frontY + (north ? hallDepth : -hallDepth);
-  const wallInset = minCityWallThickness / 2 - 0.07;
+  const wallInset = generatedCityWallThickness / 2 - 0.07;
   const divide = addWall(
     doc,
     { x: x + wallInset, y: divisionY },

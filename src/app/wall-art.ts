@@ -148,7 +148,7 @@ function traceRing(ctx: CanvasRenderingContext2D, points: Point[], closed: boole
 }
 
 export function paintCityWalls(ctx: CanvasRenderingContext2D, geometry: CityWallGeometry): void {
-  const { footprints, contours } = geometry;
+  const { footprints, parapets } = geometry;
   if (!footprints.length) return;
   const traceFootprints = (material?: WallMaterial) => {
     ctx.beginPath();
@@ -185,22 +185,43 @@ export function paintCityWalls(ctx: CanvasRenderingContext2D, geometry: CityWall
     ctx.restore();
   }
 
-  ctx.beginPath();
-  for (const { points, closed } of contours) traceRing(ctx, points, closed);
-  ctx.setLineDash([]);
   ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = '#3e3a30e6';
-  ctx.lineWidth = cityParapetWidth * 2;
-  ctx.stroke();
-  ctx.strokeStyle = '#807566';
-  ctx.lineWidth = cityParapetWidth * 1.48;
-  ctx.stroke();
-  ctx.strokeStyle = '#bcb29a';
-  ctx.lineWidth = cityParapetWidth * 1.24;
-  ctx.lineCap = 'butt';
-  ctx.setLineDash([0.29, 0.23]);
-  ctx.stroke();
+  for (const { width, contours, plainParapets, crenellatedParapets } of parapets) {
+    const scale = width / cityParapetWidth;
+    ctx.beginPath();
+    for (const { points, closed } of contours) traceRing(ctx, points, closed);
+    ctx.setLineDash([]);
+    ctx.lineDashOffset = 0;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#3e3a30e6';
+    ctx.lineWidth = width * 2;
+    ctx.stroke();
+    ctx.strokeStyle = '#807566';
+    ctx.lineWidth = width * 1.48;
+    ctx.stroke();
+    ctx.beginPath();
+    for (const { points, closed } of plainParapets) traceRing(ctx, points, closed);
+    ctx.strokeStyle = '#bcb29a';
+    ctx.lineWidth = width * 1.24;
+    ctx.lineCap = 'butt';
+    ctx.setLineDash([0.29 * scale, 0.23 * scale]);
+    ctx.stroke();
+    if (!crenellatedParapets.length) continue;
+    ctx.beginPath();
+    for (const { points, closed } of crenellatedParapets) traceRing(ctx, points, closed);
+    ctx.setLineDash([0.4 * scale, 0.25 * scale]);
+    ctx.strokeStyle = '#52493b';
+    ctx.lineWidth = width * 2.8;
+    ctx.stroke();
+    ctx.setLineDash([0.36 * scale, 0.29 * scale]);
+    ctx.lineDashOffset = -0.02 * scale;
+    ctx.strokeStyle = '#b9ac92';
+    ctx.lineWidth = width * 2.35;
+    ctx.stroke();
+    ctx.strokeStyle = '#ddd0b4';
+    ctx.lineWidth = width * 1.45;
+    ctx.stroke();
+  }
   ctx.restore();
 }
 

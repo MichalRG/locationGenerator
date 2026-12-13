@@ -28,7 +28,7 @@ import {
   bridgeSize,
   DoorMaterial,
   LocationDocument,
-  minCityWallThickness,
+  generatedCityWallThickness,
   Point,
   Terrain,
   Wall,
@@ -642,7 +642,7 @@ function addKeepWalls(
   const bottom = y + height;
   const center = x + Math.floor(width / 2) + 0.5;
   const halfGate = full ? 1.22 : 0.79;
-  const rampart = { ...stone, type: 'city', thickness: minCityWallThickness } as const;
+  const rampart = { ...stone, type: 'city', thickness: generatedCityWallThickness } as const;
   const corner = { ...rampart, thickness: 3.1 };
   const outerWall = (a: Point, b: Point, atStart = true, atEnd = true) => {
     if (!full) {

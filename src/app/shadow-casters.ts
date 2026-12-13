@@ -58,6 +58,12 @@ const furnitureProfiles: Partial<Record<PropKind, Profile>> = {
   'round-table': { vertices: oval(0.41, 0.41), height: 0.75, opacity: 0.85 },
   'bar-counter': { vertices: beveled(0.46, 0.41, 0.055), height: 1.05, opacity: 0.93 },
   lighthouse: { vertices: oval(0.4, 0.4), height: 3.9, opacity: 0.98 },
+  'round-stone-tower': { vertices: oval(0.43, 0.43), height: 2.4, opacity: 0.97 },
+  'hanging-lantern-post': {
+    vertices: oval(0.095, 0.09).map(({ x, y }) => ({ x: x - 0.25, y: y - 0.33 })),
+    height: 1.1,
+    opacity: 0.9,
+  },
   'dock-piling': { vertices: oval(0.4, 0.4), height: 0.69, opacity: 0.94 },
   'tapped-ale-barrel': { vertices: oval(0.43, 0.43), height: 0.69, opacity: 0.91 },
   chair: { vertices: beveled(0.33, 0.38, 0.09), height: 0.55, opacity: 0.76 },
@@ -188,11 +194,41 @@ export interface WorldCaster extends Profile {
 }
 
 export function propLightOccluders(doc: LocationDocument): WorldCaster[] {
-  return doc.props.flatMap((prop) => worldCaster(prop) ?? []);
+  return doc.props.flatMap((prop) => {
+    if (
+      !prop.shadowCaster &&
+      (prop.kind === 'stone-gatehouse' || prop.kind === 'open-stone-gatehouse')
+    ) {
+      const { width, height } = rectangularPropSize(prop.kind)!;
+      const towers: ShadowCaster[] = [-1, 1].map((side) => ({
+        enabled: true,
+        vertices: oval(width * 0.16, height * 0.3).map(({ x, y }) => ({
+          x: x + side * width * 0.324,
+          y,
+        })),
+        height: 2.4,
+        opacity: 0.97,
+      }));
+      if (prop.kind === 'stone-gatehouse')
+        towers.push({
+          enabled: true,
+          vertices: beveled(width * 0.17, height * 0.05, 0.025).map(({ x, y }) => ({
+            x,
+            y: y + height * 0.18,
+          })),
+          height: 1.28,
+          opacity: 0.45,
+        });
+      return towers.flatMap((caster) => worldCaster(prop, caster) ?? []);
+    }
+    return worldCaster(prop) ?? [];
+  });
 }
 
-function worldCaster(prop: Prop): WorldCaster | undefined {
-  const caster = prop.shadowCaster ?? defaultCaster(prop.kind);
+function worldCaster(
+  prop: Prop,
+  caster = prop.shadowCaster ?? defaultCaster(prop.kind),
+): WorldCaster | undefined {
   if (!caster?.enabled || !caster.height || !caster.opacity) return;
   const scale = propScaleAxes(prop);
   const angle = (prop.rotation * Math.PI) / 180;

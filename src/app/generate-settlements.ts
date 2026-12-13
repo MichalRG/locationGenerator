@@ -46,7 +46,7 @@ import {
 import {
   cityParapetWidth,
   LocationDocument,
-  minCityWallThickness,
+  generatedCityWallThickness,
   minPropScale,
   mountedPropPose,
   Point,
@@ -88,14 +88,14 @@ function cityPerimeter(
   const inset = roomy ? 1.2 : rampart ? 0.86 : 0.65;
   const left = inset;
   const top = inset;
-  const coastInset = rampart ? minCityWallThickness / 2 + 0.03 : 0.16;
+  const coastInset = rampart ? generatedCityWallThickness / 2 + 0.03 : 0.16;
   const right = coast?.east ? coast.shore - coastInset : doc.width - inset;
   const bottom = coast?.east === false ? coast.shore - coastInset : doc.height - inset;
   const { x, y, street } = layout;
   const radius = street / 2 + (rampart && !roomy ? 0.61 : 0.26);
   const rim = {
     material: 'stone' as const,
-    ...(rampart && { type: 'city' as const, thickness: minCityWallThickness }),
+    ...(rampart && { type: 'city' as const, thickness: generatedCityWallThickness }),
   };
   function gateSide(start: Point, end: Point, center: Point, axis: keyof Point) {
     const flow = axis === 'x' ? 'y' : 'x';
@@ -208,7 +208,7 @@ function cityPerimeter(
       };
 
       if (parallelFits && parallelRandom() < 0.45) {
-        const wallRadius = minCityWallThickness / 2;
+        const wallRadius = generatedCityWallThickness / 2;
         const stairDepth = wall + inward * (wallRadius + halfWidth + 0.27);
         const landingEnd = stairDepth + inward * 0.22;
         const head = along + awayFromGate * (wallRadius - cityParapetWidth - 0.08);

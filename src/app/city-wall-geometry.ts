@@ -1,4 +1,11 @@
-import { Point, Wall, WallMaterial, wallAngle, wallThickness } from './location';
+import {
+  cityWallParapetWidth,
+  Point,
+  Wall,
+  WallMaterial,
+  wallAngle,
+  wallThickness,
+} from './location';
 
 const epsilon = 1e-8;
 const arcSteps = 12;
@@ -15,11 +22,15 @@ interface Footprint {
   bounds: Bounds;
   material: WallMaterial;
   moss: boolean;
+  crenellated: boolean;
+  parapetWidth: number;
 }
 
 interface Edge {
   start: Point;
   end: Point;
+  crenellated: boolean;
+  parapetWidth: number;
 }
 
 interface Contour {
@@ -27,9 +38,17 @@ interface Contour {
   closed: boolean;
 }
 
+interface Parapets {
+  width: number;
+  contours: Contour[];
+  plainParapets: Contour[];
+  crenellatedParapets: Contour[];
+}
+
 export interface CityWallGeometry {
   footprints: Footprint[];
   contours: Contour[];
+  parapets: Parapets[];
 }
 
 function subtract(a: Point, b: Point): Point {
@@ -65,6 +84,8 @@ function capsule(wall: Wall): Footprint {
     },
     material: wall.material ?? 'stone',
     moss: wall.moss === true,
+    crenellated: wall.crenellated === true,
+    parapetWidth: cityWallParapetWidth(wall),
   };
 }
 
@@ -125,10 +146,18 @@ function exteriorEdges(footprints: Footprint[]): Edge[] {
           edges.push({
             start: along(start, direction, cursor),
             end: along(start, direction, from),
+            crenellated: footprint.crenellated,
+            parapetWidth: footprint.parapetWidth,
           });
         cursor = Math.max(cursor, to);
       }
-      if (1 - cursor > epsilon) edges.push({ start: along(start, direction, cursor), end });
+      if (1 - cursor > epsilon)
+        edges.push({
+          start: along(start, direction, cursor),
+          end,
+          crenellated: footprint.crenellated,
+          parapetWidth: footprint.parapetWidth,
+        });
     }
   }
   return edges;
@@ -139,22 +168,30 @@ function joinEdges(edges: Edge[]): Contour[] {
   const coordinate = (value: number) => Math.round(value * precision);
   const key = (x: number, y: number) => x + ',' + y;
   const starts = new Map<string, Edge[]>();
+  const ends = new Map<string, Edge[]>();
   const remaining = new Set(edges);
   for (const edge of edges) {
-    const position = key(coordinate(edge.start.x), coordinate(edge.start.y));
-    const bucket = starts.get(position) ?? [];
-    bucket.push(edge);
-    starts.set(position, bucket);
+    for (const [endpoint, index] of [
+      ['start', starts],
+      ['end', ends],
+    ] as const) {
+      const { x, y } = edge[endpoint];
+      const position = key(coordinate(x), coordinate(y));
+      const bucket = index.get(position) ?? [];
+      bucket.push(edge);
+      index.set(position, bucket);
+    }
   }
   const close = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) < 1 / precision;
-  const nextAt = (point: Point) => {
+  const edgeAt = (point: Point, endpoint: 'start' | 'end') => {
+    const index = endpoint === 'start' ? starts : ends;
     const x = coordinate(point.x);
     const y = coordinate(point.y);
     for (let dy = -1; dy <= 1; dy++) {
       for (let dx = -1; dx <= 1; dx++) {
-        const match = starts
+        const match = index
           .get(key(x + dx, y + dy))
-          ?.find((edge) => remaining.has(edge) && close(edge.start, point));
+          ?.find((edge) => remaining.has(edge) && close(edge[endpoint], point));
         if (match) return match;
       }
     }
@@ -174,14 +211,43 @@ function joinEdges(edges: Edge[]): Contour[] {
         break;
       }
       points.push(edge.end);
-      edge = nextAt(edge.end);
+      edge = edgeAt(edge.end, 'start');
     }
-    contours.push({ points, closed });
+    const preceding: Point[] = [];
+    if (!closed) {
+      edge = edgeAt(first.start, 'end');
+      while (edge) {
+        preceding.push(edge.start);
+        remaining.delete(edge);
+        edge = edgeAt(edge.start, 'end');
+      }
+    }
+    contours.push({ points: [...preceding.reverse(), ...points], closed });
   }
   return contours;
 }
 
 export function cityWallGeometry(walls: Wall[]): CityWallGeometry {
   const footprints = walls.map(capsule);
-  return { footprints, contours: joinEdges(exteriorEdges(footprints)) };
+  const edges = exteriorEdges(footprints);
+  const contours = joinEdges(edges);
+  const byWidth = new Map<number, Edge[]>();
+  for (const edge of edges) {
+    const group = byWidth.get(edge.parapetWidth);
+    if (group) group.push(edge);
+    else byWidth.set(edge.parapetWidth, [edge]);
+  }
+  const parapets = Array.from(byWidth, ([width, group]) => {
+    const outline = byWidth.size === 1 ? contours : joinEdges(group);
+    const crenellated = group.filter((edge) => edge.crenellated);
+    return {
+      width,
+      contours: outline,
+      plainParapets: crenellated.length
+        ? joinEdges(group.filter((edge) => !edge.crenellated))
+        : outline,
+      crenellatedParapets: joinEdges(crenellated),
+    };
+  });
+  return { footprints, contours, parapets };
 }

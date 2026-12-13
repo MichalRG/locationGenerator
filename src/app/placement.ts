@@ -9,7 +9,7 @@ import {
 } from './imported-prop-catalog';
 import { deskSpriteKinds, hasFixedOrientation, isFixedWardrobe, isVase } from './interior-sprites';
 import {
-  cityParapetWidth,
+  cityWallParapetWidth,
   canHangWeapon,
   doorHalfWidth,
   doorLeaves,
@@ -348,7 +348,7 @@ export function propsByLayer(props: Prop[]): Record<PropLayer, Prop[]> {
 }
 
 function cityWalkway(wall: Wall, shape: Point[]): (point: Point) => boolean {
-  const radius = wallThickness(wall) / 2 - cityParapetWidth;
+  const radius = wallThickness(wall) / 2 - cityWallParapetWidth(wall);
   const angle = -wallAngle(wall);
   const localShape = shape.map((point) => rotate(point, angle));
   const length = wallLength(wall);

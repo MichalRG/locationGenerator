@@ -1,7 +1,7 @@
 import { placeForestProp } from './forest-ground';
 import { addProp, addWall, integer, Lot, pick, Random, seededRandom } from './generation-layout';
 import { Direction } from './generation-options';
-import { LocationDocument, minCityWallThickness, Point } from './location';
+import { generatedCityWallThickness, LocationDocument, Point } from './location';
 import { paintWaterStroke } from './water-art';
 
 type FarmEdge = {
@@ -87,7 +87,7 @@ export function buildFarmEdge(doc: LocationDocument, edge: FarmEdge, junction: P
     }
     const left = point(gate - 1.05, wallDepth);
     const right = point(gate + 1.05, wallDepth);
-    const rim = { material: 'stone', type: 'city', thickness: minCityWallThickness } as const;
+    const rim = { material: 'stone', type: 'city', thickness: generatedCityWallThickness } as const;
     addWall(doc, point(0, wallDepth), left, rim);
     addWall(doc, right, point(length, wallDepth), rim);
     const frame = addWall(doc, left, right, { material: 'stone', thickness: 0.27 });
