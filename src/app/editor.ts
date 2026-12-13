@@ -2357,13 +2357,22 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     if (event.code === 'ShiftRight') this.rightShift = true;
     if (this.mapDialog.nativeElement.open || this.exportDialog.nativeElement.open) return;
     const target = event.target as HTMLElement | null;
+    const key = event.key.toLowerCase();
+    if (key === 'escape') {
+      event.preventDefault();
+      if (event.repeat) return;
+      this.selections = [];
+      this.selectTool('select');
+      if (target?.closest('#animation-panel') && !target.closest('input[type="range"]'))
+        this.toggleAnimationPanel();
+      return;
+    }
     if (
       target?.closest(
         '#animation-panel, #animation-toggle, input:not([type="checkbox"]), textarea, select, [contenteditable]',
       )
     )
       return;
-    const key = event.key.toLowerCase();
     if (this.waterDraft && key === 'enter') {
       event.preventDefault();
       this.finishWaterPath();
@@ -2397,11 +2406,6 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     if (key === 'shift') {
       this.shift = true;
       if (this.gesture?.kind === 'wall') this.refreshPreview();
-    }
-    if (key === 'escape') {
-      this.cancelGesture();
-      this.selections = [];
-      this.refresh();
     }
     if (key === 'delete' || key === 'backspace') {
       event.preventDefault();

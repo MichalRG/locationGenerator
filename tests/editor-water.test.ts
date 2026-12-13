@@ -262,4 +262,34 @@ describe('water configuration and guidance in the real editor lifecycle', () => 
     expect(resolve(e.doc)).toMatchObject({ profile: 'river', flowSpeed: 80 });
     expect(e.doc.riverFlowPaths).toEqual([saved]);
   });
+
+  it('returns to Select on Escape, ending tool use, selections, and unfinished water paths', () => {
+    const e = editor();
+    attachMap(e);
+    Object.assign(e, {
+      mapDialog: { nativeElement: { open: false } },
+      exportDialog: { nativeElement: { open: false } },
+    });
+    const escape = (target: EventTarget | null = null) =>
+      e.keyDown({ key: 'Escape', target, preventDefault: vi.fn() } as unknown as KeyboardEvent);
+
+    e.selectTool('prop');
+    const search = { closest: (selector: string) => (selector.includes('input') ? {} : null) };
+    escape(search as unknown as EventTarget);
+    expect(e.tool).toBe('select');
+
+    e.selections = [{ kind: 'props', id: 'selection' }];
+    escape();
+    expect(e.selections).toEqual([]);
+
+    e.selectTool('terrain');
+    const before = e.doc;
+    e.beginWaterPath();
+    click(e, { x: 2, y: 3 });
+    click(e, { x: 5, y: 3 });
+    escape();
+    expect(e.tool).toBe('select');
+    expect(e.authoringWater).toBe(false);
+    expect(e.doc).toBe(before);
+  });
 });

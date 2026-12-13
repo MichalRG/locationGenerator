@@ -1580,12 +1580,7 @@
 @if (message) {
 <div class="notice" role="status">{{ message }}</div>
 } @if (showAnimationPanel) {
-<section
-  id="animation-panel"
-  class="animation-panel"
-  aria-labelledby="animation-title"
-  (keydown.escape)="toggleAnimationPanel(); $event.stopPropagation()"
->
+<section id="animation-panel" class="animation-panel" aria-labelledby="animation-title">
   <div class="animation-panel-heading">
     <h2 id="animation-title">Animations</h2>
     <button
@@ -1658,7 +1653,6 @@
       (input)="setWaterSetting(control.key, +waterValue.value)"
       (change)="finishWaterSetting()"
       (pointercancel)="cancelWaterSetting()"
-      (keydown.escape)="cancelWaterSetting(); $event.stopPropagation()"
     />
   </label>
   } @if (water.profile === 'river') {
