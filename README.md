@@ -96,6 +96,12 @@ Animation settings and paths are saved with the map. Your browser's reduced-moti
 
 The editor autosaves to the current browser and URL. Download a project file with **Save project** to back it up or move it to another browser. Use **Open** to pick up where you left off. Share the PNG when the recipient only needs the finished map.
 
+## Support the project
+
+If you find this project useful, you can support its development by buying me a coffee.
+
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20me-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/michalrg)
+
 ## Development
 
 Location Forge uses Angular, TypeScript, and Konva. Run these checks from the repository root.
