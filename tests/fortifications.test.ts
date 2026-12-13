@@ -1,17 +1,56 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cityWallGeometry } from '../src/app/city-wall-geometry';
+import { floorRegions } from '../src/app/floors';
 import { lightSource, propFlame } from '../src/app/lighting';
 import {
   blankLocation,
   cityParapetWidth,
   decodeLocation,
+  doorOnWall,
   encodeLocation,
   Prop,
   Wall,
+  wallThickness,
+  windowOnWall,
 } from '../src/app/location';
 import { propLightOccluders } from '../src/app/shadow-casters';
+import { paintOutdoor } from '../src/app/outdoor-art';
+import { canPlaceProp } from '../src/app/placement';
 
 describe('banner-inspired fortifications', () => {
+  it('saves wooden palisades as outdoor boundaries and keeps building openings off them', () => {
+    const doc = blankLocation(16, 16);
+    const corners = [
+      { x: 2, y: 3 },
+      { x: 9, y: 3 },
+      { x: 9, y: 10 },
+      { x: 2, y: 10 },
+    ];
+    doc.walls = corners.map((start, index): Wall => ({
+      id: 'palisade-' + index,
+      type: 'palisade',
+      material: 'wood',
+      start,
+      end: corners[(index + 1) % corners.length],
+    }));
+
+    expect(wallThickness(doc.walls[0])).toBe(0.45);
+    expect(decodeLocation(encodeLocation(doc)).walls).toEqual(doc.walls);
+    expect(floorRegions(doc.walls)).toEqual([]);
+    expect(doorOnWall(doc, { x: 5.5, y: 3 }, false)).toBeUndefined();
+    expect(windowOnWall(doc, { x: 5.5, y: 3 }, false)).toBeUndefined();
+    for (const change of [{ material: 'stone' }, { thickness: 0.1 }]) {
+      expect(() =>
+        decodeLocation(
+          JSON.stringify({
+            ...doc,
+            walls: [{ ...doc.walls[0], ...change }],
+          }),
+        ),
+      ).toThrow('not a valid version 1 location project');
+    }
+  });
+
   it('saves the lantern, gatehouse variants, round tower and city wall style', () => {
     const doc = blankLocation(16, 16);
     doc.props = (
@@ -74,6 +113,40 @@ describe('banner-inspired fortifications', () => {
     expect(barred[2].minX).toBeLessThan(gate.x);
     expect(barred[2].maxX).toBeGreaterThan(gate.x);
   });
+
+  it.each([
+    ['stone-gatehouse', 'barred-stone-gate'],
+    ['open-stone-gatehouse', 'open-stone-gate'],
+  ] as const)(
+    'removes the tower art, footprint, and shadows from %s',
+    (withTowers, withoutTowers) => {
+      const arc = vi.fn();
+      const ctx = new Proxy(
+        { arc, createLinearGradient: () => ({ addColorStop() {} }) },
+        {
+          get: (target, key) => Reflect.get(target, key) ?? (() => {}),
+        },
+      ) as unknown as CanvasRenderingContext2D;
+      paintOutdoor(ctx, withTowers, true);
+      expect(arc).toHaveBeenCalled();
+      arc.mockClear();
+      paintOutdoor(ctx, withoutTowers, true);
+      expect(arc).not.toHaveBeenCalled();
+
+      const doc = blankLocation(16, 16);
+      const gate: Prop = { id: 'gate', kind: withTowers, x: 8, y: 8, rotation: 0 };
+      const crate: Prop = { id: 'crate', kind: 'crate', x: 10.15, y: 8, rotation: 0 };
+      doc.props = [gate];
+      const towered = propLightOccluders(doc);
+      expect(canPlaceProp(doc, crate)).toBe(false);
+      doc.props = [{ ...gate, kind: withoutTowers }];
+      const plain = propLightOccluders(doc);
+      expect(canPlaceProp(doc, crate)).toBe(true);
+      expect(plain).toHaveLength(towered.length);
+      expect(plain[0].minX).toBeGreaterThan(towered[0].minX);
+      expect(plain[1].maxX).toBeLessThan(towered[1].maxX);
+    },
+  );
 
   it('keeps crenellated and plain parapets on the same exterior wall outline', () => {
     const rampart: Wall = {

@@ -13,7 +13,7 @@ import {
   windowHalfWidth,
 } from './location';
 import { drawMoss } from './moss-art';
-import { ellipse, noise, panel } from './prop-art';
+import { ellipse, line, noise, panel } from './prop-art';
 
 const palettes: Record<WallMaterial, { base: string; top: string; seam: string }> = {
   stone: { base: '#49483e', top: '#aaa088', seam: '#2b2c26' },
@@ -23,7 +23,71 @@ const palettes: Record<WallMaterial, { base: string; top: string; seam: string }
   'rock-face': { base: '#403e36', top: '#767062', seam: '#242520' },
 };
 
+function paintPalisade(ctx: CanvasRenderingContext2D, wall: Wall): void {
+  const width = wallThickness(wall);
+  const length = wallLength(wall);
+  const angle = wallAngle(wall);
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const posts = Math.max(1, Math.ceil(length / (width * 0.79)));
+  const step = length / posts;
+  const bark = ['#7a5234', '#986b43', '#89603c', '#aa794e'];
+  ctx.save();
+  ctx.translate(wall.start.x, wall.start.y);
+  ctx.rotate(angle);
+  panel(
+    ctx,
+    -width * 0.47 + 0.04,
+    -width * 0.46 + 0.07,
+    length + width * 0.94,
+    width,
+    '#26211669',
+    width / 2,
+  );
+  panel(
+    ctx,
+    -width * 0.42,
+    -width * 0.35,
+    length + width * 0.84,
+    width * 0.7,
+    '#4e3827',
+    width * 0.32,
+  );
+  line(ctx, 0, width * 0.31, length, width * 0.31, '#c09564', width * 0.1);
+  for (let index = 0; index <= posts; index++) {
+    const x = index * step;
+    const seedX = Math.round((wall.start.x + cos * x) * 100);
+    const seedY = Math.round((wall.start.y + sin * x) * 100);
+    const variation = noise(seedX, seedY);
+    const radius = width * (0.445 + variation * 0.045);
+    const color = bark[Math.floor(variation * bark.length)];
+    ellipse(ctx, x, 0, radius, radius, '#493225');
+    ellipse(ctx, x - radius * 0.09, -radius * 0.1, radius * 0.85, radius * 0.85, color);
+    ctx.beginPath();
+    ctx.moveTo(x - radius * 0.57, -radius * 0.35);
+    ctx.lineTo(x - radius * 0.12, -radius * 0.72);
+    ctx.lineTo(x + radius * 0.44, -radius * 0.2);
+    ctx.closePath();
+    ctx.fillStyle = '#d1a477';
+    ctx.fill();
+    line(
+      ctx,
+      x - radius * 0.23,
+      radius * 0.09,
+      x + radius * 0.21,
+      radius * 0.5,
+      '#503628',
+      width * 0.055,
+    );
+  }
+  ctx.restore();
+}
+
 export function paintWall(ctx: CanvasRenderingContext2D, wall: Wall): void {
+  if (wall.type === 'palisade') {
+    paintPalisade(ctx, wall);
+    return;
+  }
   if (wall.type === 'city') {
     paintCityWalls(ctx, cityWallGeometry([wall]));
     return;

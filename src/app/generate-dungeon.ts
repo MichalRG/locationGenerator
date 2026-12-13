@@ -20,12 +20,18 @@ import {
   FloorRegion,
   LocationDocument,
   Point,
+  Prop,
   PropKind,
   rectangularPropSize,
   Room,
 } from './location';
 import { propFootprint, wallPropOnWall } from './placement';
 import { stockStorageRoom, StorageTheme } from './storage-furnishings';
+import {
+  clearDungeonLandings,
+  landingOverlaps,
+  reserveUndergroundLandings,
+} from './underground-landings';
 
 const roomSizes = {
   small: { width: [3, 5], height: [3, 5] },
@@ -474,6 +480,7 @@ export function generateDungeon(
   doc: LocationDocument,
   random: Random,
   options: DungeonOptions,
+  alignedStairs: readonly Prop[] = [],
 ): void {
   const { width, height, terrain, rooms } = doc;
   const side = options.entrance;
@@ -658,22 +665,42 @@ export function generateDungeon(
     deadEnds = carveMaze(doc, maze, mouth, random);
   }
 
-  const room = pick(random, edgeChambers(side));
-  const entry = roomCenter(room);
-  if (side === 'north') entry.y = 0;
-  if (side === 'south') entry.y = height - 1;
-  if (side === 'west') entry.x = 0;
-  if (side === 'east') entry.x = width - 1;
-  corridor([roomCenter(room), entry], true);
-  addProp(
-    doc,
-    'stone-stairs',
-    { x: entry.x + 0.5, y: entry.y + 0.5 },
-    {
-      rotation: { north: 0, east: 90, south: 180, west: 270 }[side],
-      scale: 0.54,
-    },
-  );
+  const landings = reserveUndergroundLandings(doc, alignedStairs);
+  let entry: Point | undefined;
+  if (options.externalExit) {
+    const room = pick(random, edgeChambers(side));
+    entry = roomCenter(room);
+    if (side === 'north') entry.y = 0;
+    if (side === 'south') entry.y = height - 1;
+    if (side === 'west') entry.x = 0;
+    if (side === 'east') entry.x = width - 1;
+    corridor([roomCenter(room), entry], true);
+    const point = { x: entry.x + 0.5, y: entry.y + 0.5 };
+    if (!landingOverlaps(landings, { ...point, width: 0.25, height: 0.25 }))
+      addProp(doc, 'stone-stairs', point, {
+        rotation: { north: 0, east: 90, south: 180, west: 270 }[side],
+        scale: 0.54,
+      });
+  }
+  for (const { stair, area } of landings) {
+    const target = {
+      x: Math.min(width - 1, Math.floor(stair.x)),
+      y: Math.min(height - 1, Math.floor(stair.y)),
+    };
+    const distance = (room: Room) => {
+      const { x, y } = roomCenter(room);
+      return Math.abs(x - target.x) + Math.abs(y - target.y);
+    };
+    const room = rooms.reduce((a, b) => (distance(a) <= distance(b) ? a : b));
+    const start = roomCenter(room);
+    corridor([start, { x: target.x, y: start.y }, target]);
+    for (let y = Math.floor(area.y); y < Math.ceil(area.y + area.height) && y < height; y++) {
+      for (let x = Math.floor(area.x); x < Math.ceil(area.x + area.width) && x < width; x++) {
+        const index = y * width + x;
+        if (terrain[index] === 'void') terrain[index] = 'stone';
+      }
+    }
+  }
 
   const corridorTile = (x: number, y: number) =>
     x >= 0 &&
@@ -706,7 +733,7 @@ export function generateDungeon(
       let style: ReturnType<typeof wallBetween>;
       for (let cell = 0; cell <= length; cell++) {
         const entryGap =
-          horizontal === across && line === gap && cell === (across ? entry.x : entry.y);
+          entry && horizontal === across && line === gap && cell === (across ? entry.x : entry.y);
         const border =
           cell < length && !entryGap
             ? across
@@ -728,8 +755,12 @@ export function generateDungeon(
   corridorWalls(false);
   for (const chamber of rooms)
     buildChamberWalls(doc, chamber, portals.get(chamber) ?? [], options, caverns.has(chamber));
+  clearDungeonLandings(doc, landings);
   const caveFloor = cave && doc.floors?.find(({ id }) => id === 'floor-' + cave.id);
-  const lake = cave && caveFloor && addCaveLake(doc, cave, caveFloor, options.caveLake, owners);
+  const lake =
+    cave && caveFloor && !landingOverlaps(landings, cave)
+      ? addCaveLake(doc, cave, caveFloor, options.caveLake, owners)
+      : undefined;
 
   const bySize = rooms
     .filter((chamber) => !caverns.has(chamber))
@@ -782,5 +813,10 @@ export function generateDungeon(
     }
   }
   if (options.furnishings) addSacrificialAltar(doc, portals, lake);
-  addDungeonCollapse(doc, entry, chamberArea, chamberTiles, owners);
+  const access =
+    entry ??
+    (landings.length
+      ? { x: Math.floor(landings[0].stair.x), y: Math.floor(landings[0].stair.y) }
+      : roomCenter(rooms[0]));
+  addDungeonCollapse(doc, access, chamberArea, chamberTiles, owners);
 }

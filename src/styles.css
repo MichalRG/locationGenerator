@@ -276,10 +276,10 @@ kbd {
   display: grid;
   min-width: 0;
 }
-.map-name label {
+.map-name > label {
   color: #a0ae92;
 }
-.map-name input {
+.map-name > input {
   color: var(--text);
   font:
     27px/1.25 Georgia,
@@ -291,8 +291,51 @@ kbd {
   border-radius: 4px;
   text-overflow: ellipsis;
 }
-.map-name input:hover {
+.map-name > input:hover {
   border-bottom-color: var(--outline-light);
+}
+.level-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.level-controls .level-select,
+.level-controls .level-button {
+  min-height: 28px;
+  padding: 3px 7px;
+  font-size: inherit;
+}
+.level-select {
+  max-width: min(145px, 100%);
+  color: var(--text);
+  background: #2b3629;
+  border: 1px solid var(--outline-light);
+  border-radius: 5px;
+}
+.level-options {
+  position: relative;
+}
+.level-options summary {
+  cursor: pointer;
+  padding-block: 4px;
+}
+.level-options-panel {
+  position: absolute;
+  z-index: 3;
+  top: 100%;
+  left: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  width: 206px;
+  padding: 10px;
+  background: #222921;
+  border: 1px solid var(--outline-light);
+  border-radius: 5px;
 }
 .map-meta {
   display: flex;
@@ -1068,7 +1111,7 @@ input[type='number'],
   .file-actions {
     gap: 1px;
   }
-  .map-name input {
+  .map-name > input {
     font-size: 21px;
   }
   .map-meta {

@@ -109,6 +109,55 @@
           (change)="rename(nameInput.value, nameInput)"
           (keydown.enter)="nameInput.blur()"
         />
+        <div class="level-controls">
+          <label for="active-level">Level</label>
+          <select
+            id="active-level"
+            class="level-select"
+            [ngModel]="activeLevel.id"
+            (ngModelChange)="switchLevel($event)"
+          >
+            @for (level of levels; track level.id) {
+            <option [value]="level.id">{{ level.name }}</option>
+            }
+          </select>
+          <button
+            type="button"
+            class="button outline level-button"
+            (click)="openMapDialog('level')"
+          >
+            <app-icon name="plus" /> Add level above
+          </button>
+          <button
+            type="button"
+            class="button outline level-button"
+            (click)="openMapDialog('level', 'below')"
+          >
+            <app-icon name="plus" /> Add level below
+          </button>
+          <details #levelMenu class="level-options">
+            <summary title="Rename or remove the current level">Manage level</summary>
+            <div class="level-options-panel">
+              <label class="field" for="level-name">
+                Level name
+                <input
+                  id="level-name"
+                  type="text"
+                  #levelName
+                  [value]="activeLevel.name"
+                  maxlength="100"
+                  (change)="renameLevel(levelName)"
+                  (keydown.enter)="levelName.blur()"
+                />
+              </label>
+              @if (history.canRemoveLevel) {
+              <button type="button" class="button outline delete-button" (click)="removeLevel()">
+                <app-icon name="trash" /> Remove current level
+              </button>
+              }
+            </div>
+          </details>
+        </div>
       </div>
       <div class="map-meta">
         <span>{{ doc.width }} × {{ doc.height }} tiles</span>
@@ -157,6 +206,7 @@
         (gesturechange)="pinchChange($event)"
         (gestureend)="pinchEnd($event)"
         (pointerdown)="pointerDown($event)"
+        (dblclick)="followStair($event)"
         (contextmenu)="($event.ctrlKey || $event.metaKey) && $event.preventDefault()"
         (pointermove)="pointerMove($event)"
         (pointerup)="pointerUp($event)"
@@ -215,9 +265,9 @@
         ><i></i>{{ saved ? 'Local autosave on' : 'Local storage unavailable' }}</span
       >
       <span class="coordinates"
-        >{{ pointer ? 'X ' + (pointer.x + 1) + ' Y ' + (pointer.y + 1) : doc.cellSize + ' px / tile'
-        }}@if (tool === 'elevation' && hoveredElevation !== undefined) { · Elev. {{ hoveredElevation
-        }} }</span
+        >{{ wallMeasurement ?? (pointer ? 'X ' + (pointer.x + 1) + ' Y ' + (pointer.y + 1) :
+        doc.cellSize + ' px / tile') }}@if (tool === 'elevation' && hoveredElevation !== undefined)
+        { · Elev. {{ hoveredElevation }} }</span
       >
     </footer>
   </section>
@@ -610,7 +660,24 @@
       @if (chosenProp) {
       <ng-container [ngTemplateOutlet]="variantControls" />
       <ng-container [ngTemplateOutlet]="propControls" />
-      @if (canRotateProp) {
+      @if (chosenStair) { @if (linkedStair; as destination) {
+      <button type="button" class="button outline" (click)="goToStair(destination)">
+        Go to linked level
+      </button>
+      <button type="button" class="button outline" (click)="unlinkStair()">Unlink stairs</button>
+      } @else if (stairTargets.length) {
+      <label class="field">
+        Link stairs
+        <select #targetStair (change)="linkStair(targetStair)">
+          <option value="">Choose destination stairs</option>
+          @for (target of stairTargets; track target.key; let index = $index) {
+          <option [value]="index">{{ target.label }}</option>
+          }
+        </select>
+      </label>
+      } @else if (levels.length > 1) {
+      <p class="quiet">Place unlinked stairs on another level to connect them.</p>
+      } } @if (canRotateProp) {
       <button type="button" class="button outline" (click)="randomizeSelectedProp()">
         <app-icon name="dice" /> Randomize rotation
       </button>
@@ -777,6 +844,7 @@
     </button>
     }
   </div>
+  @if (wallType !== 'palisade') {
   <div class="brush-settings">
     <h3 class="section-label">Wall material</h3>
     <div class="segmented" role="group" aria-label="Wall material">
@@ -792,12 +860,13 @@
       }
     </div>
   </div>
+  }
   <label class="setting-row prop-size">
-    <span>{{ wallType === 'city' ? 'Width (tiles)' : 'Thickness (% of tile)' }}</span>
+    <span>{{ wallWidthInTiles ? 'Width (tiles)' : 'Thickness (% of tile)' }}</span>
     <input
       #width
       type="number"
-      [step]="wallType === 'city' ? 0.01 : 1"
+      [step]="wallWidthInTiles ? 0.01 : 1"
       [min]="minWallWidth"
       [max]="maxWallWidth"
       [value]="wallWidth"
@@ -1147,13 +1216,14 @@
 <dialog
   #mapDialog
   class="dialog"
-  [class.generation-dialog]="dialogMode === 'generate'"
+  [class.generation-dialog]="dialogPreset !== undefined"
   aria-labelledby="map-dialog-title"
 >
   <form (ngSubmit)="createMap()">
     <div class="dialog-heading">
       <h2 id="map-dialog-title">
-        {{ dialogMode === 'generate' ? 'Generate a location' : 'Create a blank map' }}
+        {{ dialogMode === 'level' ? 'Add level ' + levelDirection : dialogMode === 'generate' ?
+        'Generate a location' : 'Create a blank map' }}
       </h2>
       <button
         type="button"
@@ -1178,7 +1248,25 @@
       </button>
       }
     </div>
-    }
+    } @if (dialogMode === 'level') {
+    <label class="field">
+      Level layout
+      <select
+        name="level-source"
+        [(ngModel)]="levelSource"
+        (ngModelChange)="levelConnectionError = false"
+      >
+        <option value="copy">Copy current footprint</option>
+        <option value="cave">Generate a cave layout</option>
+        <option value="dungeon">Generate a dungeon layout</option>
+      </select>
+    </label>
+    @if (levelConnectionError) {
+    <p role="alert">
+      There’s no clear space to connect the two levels with stairs. Try a different layout or clear
+      space on the current level.
+    </p>
+    } } @else {
     <div class="form-grid">
       <label class="field"
         >Width in tiles<input
@@ -1203,12 +1291,23 @@
           (ngModelChange)="limitCottageCount()"
       /></label>
     </div>
-    @if (dialogMode === 'generate') {
+    } @if (dialogPreset; as generationPreset) { @if (dialogMode === 'level') {
+    <label class="setting-row">
+      <span>Generate external exit</span>
+      <input type="checkbox" name="level-exit" [(ngModel)]="levelExit" />
+    </label>
+    }
     <div class="form-grid">
       <label class="field">
         Seed
         <span class="seed-field">
-          <input type="text" name="seed" maxlength="100" [(ngModel)]="seed" />
+          <input
+            type="text"
+            name="seed"
+            maxlength="100"
+            placeholder="Random if empty"
+            [(ngModel)]="dialogSeed"
+          />
           <button
             type="button"
             class="button outline"
@@ -1228,7 +1327,7 @@
         </select>
       </label>
     </div>
-    @switch (preset) { @case ('forest') {
+    @switch (generationPreset) { @case ('forest') {
     <fieldset class="generation-options">
       <legend>Forest settings</legend>
       <div class="form-grid">
@@ -1352,6 +1451,7 @@
             <option value="large">Large rooms</option>
           </select>
         </label>
+        @if (dialogMode !== 'level' || levelExit) {
         <label class="field"
           >Entrance side
           <select name="dungeon-entrance" [(ngModel)]="generation.dungeon.entrance">
@@ -1361,6 +1461,7 @@
             <option value="west">West</option>
           </select>
         </label>
+        }
         <label class="field"
           >Room density
           <select name="dungeon-rooms" [(ngModel)]="generation.dungeon.rooms">
@@ -1427,6 +1528,7 @@
             <option value="dense">Dense</option>
           </select>
         </label>
+        @if (dialogMode !== 'level' || levelExit) {
         <label class="field">
           Entrance side
           <select name="cave-entrance" [(ngModel)]="generation.cave.entrance">
@@ -1436,6 +1538,7 @@
             <option value="west">West</option>
           </select>
         </label>
+        }
         <label class="field">
           Underground lake
           <select name="cave-lake" [(ngModel)]="generation.cave.lake">
@@ -1483,7 +1586,19 @@
           <input type="checkbox" name="castle-moat" [(ngModel)]="generation.castle.moat" />
           Moat and drawbridge
         </label>
+        <label>
+          <input
+            type="checkbox"
+            name="castle-upper-level"
+            [(ngModel)]="generation.castle.upperLevel"
+            [disabled]="!canGenerateUpperLevel"
+          />
+          Generate upper level
+        </label>
       </div>
+      @if (!canGenerateUpperLevel) {
+      <p class="quiet">Increase the map size to fit ramparts and an upper level.</p>
+      }
     </fieldset>
     } @case ('city') {
     <fieldset class="generation-options">
@@ -1541,8 +1656,8 @@
     <div class="dialog-actions">
       <button type="button" class="button outline" (click)="mapDialog.close()">Cancel</button>
       <button type="submit" class="button primary">
-        <app-icon [name]="dialogMode === 'generate' ? 'spark' : 'plus'" /> {{ dialogMode ===
-        'generate' ? 'Generate map' : 'Create map' }}
+        <app-icon [name]="dialogPreset ? 'spark' : 'plus'" /> {{ dialogMode === 'level' ? 'Add
+        level' : dialogMode === 'generate' ? 'Generate map' : 'Create map' }}
       </button>
     </div>
   </form>
@@ -1562,8 +1677,8 @@
       </button>
     </div>
     <p class="quiet">
-      {{ doc.width * doc.cellSize }} × {{ doc.height * doc.cellSize }} px · PNG · {{ nightMode ?
-      'Night' : 'Day' }}
+      {{ activeLevel.name }} · {{ doc.width * doc.cellSize }} × {{ doc.height * doc.cellSize }} px ·
+      PNG · {{ nightMode ? 'Night' : 'Day' }}
     </p>
     <label class="setting-row export-setting"
       ><span>Include grid</span><input type="checkbox" #exportGridInput class="switch"

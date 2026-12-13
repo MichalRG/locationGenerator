@@ -11,6 +11,7 @@ import {
 } from './castle-wing-layout';
 import { furnishCastleRoom } from './castle-furnishings';
 import { roomPropPlacement } from './cottage-furnishings';
+import { hitsRoom } from './floors';
 import {
   addProp,
   addWall,
@@ -29,7 +30,9 @@ import {
   DoorMaterial,
   LocationDocument,
   generatedCityWallThickness,
+  isStair,
   Point,
+  Prop,
   Terrain,
   Wall,
 } from './location';
@@ -794,6 +797,12 @@ function orientCastle(
   });
   doc.doors = plan.doors;
   doc.windows = plan.windows;
+  if (plan.floors)
+    doc.floors = plan.floors.map((floor) => ({
+      ...floor,
+      outline: floor.outline.map(rotate),
+      holes: floor.holes.map((ring) => ring.map(rotate)),
+    }));
   doc.props = plan.props.map((prop) => ({
     ...prop,
     ...rotate(prop),
@@ -842,11 +851,104 @@ function furnitureBounds(room: Lot, keep: Lot): Lot {
   };
 }
 
+function castleFootprint(width: number, height: number, moat: boolean) {
+  const span = Math.min(width, height);
+  const fortified = span >= 16;
+  const margin = moat && span >= 10 ? (fortified ? 3 : 2) : fortified ? 2 : 1;
+  const x = Math.max(margin, Math.floor((width - 72) / 2));
+  const y = Math.max(margin, Math.floor((height - 70) / 2));
+  const keep = { x, y, width: width - 2 * x, height: height - 2 * y };
+  return { keep, full: fortified && Math.min(keep.width, keep.height) >= 13 };
+}
+
+export function castleSupportsUpperLevel(width: number, height: number, moat: boolean): boolean {
+  return castleFootprint(width, height, moat).full;
+}
+
+const openCastleSpaces = new Set<RoomUse>([
+  'Courtyard',
+  'Royal garden',
+  'Stable yard',
+  'Drill yard',
+]);
+
+function upperCastle(
+  ground: LocationDocument,
+  keep: Lot,
+  spaces: Space[],
+  options: CastleOptions,
+  wardrobeRotation: number,
+) {
+  const map = blankLocation(ground.width, ground.height, 'void');
+  map.seed = ground.seed;
+  const gate = ground.walls.find(
+    ({ start, end, type }) => type !== 'city' && start.y === keep.y && end.y === keep.y,
+  )!;
+  map.walls = structuredClone(ground.walls).map((wall) =>
+    wall.id === gate.id ? { ...wall, type: 'city', thickness: generatedCityWallThickness } : wall,
+  );
+  map.doors = ground.doors.filter(({ wallId }) => wallId !== gate.id).map((door) => ({ ...door }));
+
+  const rooms = spaces.filter(({ name }) => !openCastleSpaces.has(name));
+  map.rooms = rooms.map(({ index, ...room }) => room);
+  map.floors = rooms.map(({ id, name, x, y, width, height }) => ({
+    id: 'floor-' + id,
+    material: floors[name] === 'wood' ? 'wood' : 'flagstone',
+    outline: [
+      { x, y },
+      { x: x + width, y },
+      { x: x + width, y: y + height },
+      { x, y: y + height },
+    ],
+    holes: [],
+  }));
+
+  const pairs: [string, string][] = [];
+  const addLanding = (stair: Prop) => {
+    const x = Math.floor(stair.x);
+    const y = Math.floor(stair.y);
+    if (!rooms.some((room) => hitsRoom(room, stair))) {
+      const west = stair.x < keep.x + keep.width / 2;
+      fillLot(
+        map,
+        { x: west ? keep.x : keep.x + keep.width - 2, y: y - 1, width: 2, height: 3 },
+        'flagstone',
+      );
+    }
+    const landing = addProp(
+      map,
+      stair.kind,
+      { x: stair.x, y: stair.y },
+      {
+        rotation: (stair.rotation + 180) % 360,
+        scale: stair.scale,
+      },
+    );
+    pairs.push([stair.id, landing.id]);
+  };
+  for (const stair of ground.props.filter(({ kind }) => isStair(kind))) addLanding(stair);
+
+  if (options.furnishings) {
+    const random = seededRandom(ground.seed + '/castle-upper');
+    for (const room of rooms)
+      furnishCastleRoom(
+        map,
+        room,
+        random,
+        options.guards,
+        furnitureBounds(room, keep),
+        wardrobeRotation,
+      );
+  }
+  return { map, pairs };
+}
+
 export function generateCastle(
   doc: LocationDocument,
   random: Random,
   options: CastleOptions,
-): void {
+  includeUpper = false,
+) {
   const { entrance } = options;
   const vertical = entrance === 'north' || entrance === 'south';
   const map =
@@ -854,13 +956,7 @@ export function generateCastle(
       ? doc
       : blankLocation(vertical ? doc.width : doc.height, vertical ? doc.height : doc.width);
   map.seed = doc.seed;
-  const fortified = Math.min(map.width, map.height) >= 16;
-  const thinKeep = Math.min(map.width, map.height) < 10;
-  const margin = options.moat && !thinKeep ? (fortified ? 3 : 2) : fortified ? 2 : 1;
-  const x = Math.max(margin, Math.floor((map.width - 72) / 2));
-  const y = Math.max(margin, Math.floor((map.height - 70) / 2));
-  const keep = { x, y, width: map.width - 2 * x, height: map.height - 2 * y };
-  const full = fortified && Math.min(keep.width, keep.height) >= 13;
+  const { keep, full } = castleFootprint(map.width, map.height, options.moat);
   const plan = layOutKeep(map, keep, random, full);
   addKeepWalls(map, keep, plan, full);
   if (options.moat) addMoat(map, keep, full);
@@ -927,4 +1023,13 @@ export function generateCastle(
     }
   }
   orientCastle(doc, map, entrance);
+  if (!includeUpper || !options.upperLevel || !full) return undefined;
+  const upper = upperCastle(map, keep, plan.spaces, options, wardrobeRotation);
+  const upperMap = blankLocation(doc.width, doc.height, 'void');
+  orientCastle(upperMap, upper.map, entrance);
+  const oriented = entrance === 'north' ? upper.map : upperMap;
+  oriented.name = doc.name;
+  oriented.seed = doc.seed;
+  if (doc.timeOfDay) oriented.timeOfDay = doc.timeOfDay;
+  return { map: oriented, pairs: upper.pairs };
 }

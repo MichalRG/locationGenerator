@@ -33,6 +33,26 @@ function editorWithSelection(doc: LocationDocument) {
 
 describe('changing a placed prop variant', () => {
   it.each([
+    ['stone-gatehouse', 'barred-stone-gate'],
+    ['open-stone-gatehouse', 'open-stone-gate'],
+  ] as const)(
+    'switches %s to its towerless variant in place and supports undo',
+    (kind, variant) => {
+      const doc = blankLocation(16, 16);
+      const gate: Prop = { id: 'gate', kind, x: 8, y: 8.5, rotation: 30, scale: 0.9 };
+      doc.props = [gate];
+      const editor = editorWithSelection(doc);
+      expect(editor.propVariants).toContain(variant);
+      editor.setPropVariant(variant);
+      expect(decodeLocation(encodeLocation(editor.doc)).props).toEqual([
+        { ...gate, kind: variant },
+      ]);
+      editor.history.undo();
+      expect(editor.doc.props).toEqual([gate]);
+    },
+  );
+
+  it.each([
     ['chair', 'cushionColor', chairSpriteKinds[0]],
     ['carpet', 'textileColor', wovenRugKinds[0]],
   ] as const)('round-trips a recolored %s after changing to sprite art', (kind, field, variant) => {

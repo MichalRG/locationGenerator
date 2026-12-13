@@ -385,7 +385,7 @@ export interface Wall {
 
 export const wallMaterials = ['stone', 'wood', 'brick', 'rock', 'rock-face'] as const;
 export type WallMaterial = (typeof wallMaterials)[number];
-export const wallTypes = ['building', 'city'] as const;
+export const wallTypes = ['building', 'city', 'palisade'] as const;
 export type WallType = (typeof wallTypes)[number];
 export const defaultWallThickness = 0.17;
 export const minWallThickness = 0.08;
@@ -395,6 +395,21 @@ export const maxCityWallThickness = 6;
 export const defaultCityWallThickness = 2.5;
 export const generatedCityWallThickness = 1.5;
 export const cityParapetWidth = 0.24;
+export const defaultPalisadeThickness = 0.45;
+
+const wallWidthLimits: Record<WallType, readonly [number, number]> = {
+  building: [minWallThickness, maxWallThickness],
+  city: [minCityWallThickness, maxCityWallThickness],
+  palisade: [0.25, 0.9],
+};
+
+export function wallThicknessLimits(type: WallType = 'building'): readonly [number, number] {
+  return wallWidthLimits[type];
+}
+
+export function isBuildingWall(wall: Wall): boolean {
+  return wall.type === undefined || wall.type === 'building';
+}
 
 export interface FloorRegion {
   outline: Point[];
@@ -515,6 +530,7 @@ export interface LocationDocument {
   width: number;
   height: number;
   cellSize: number;
+  underground?: true;
   timeOfDay?: 'day' | 'night';
   season?: Season;
   ambientDarkness?: Partial<Record<'day' | 'night', number>>;
@@ -537,6 +553,14 @@ export interface LocationDocument {
   props: Prop[];
   layers: MapLayer[];
   seed: string | null;
+}
+
+export function isUndergroundLocation(doc: LocationDocument): boolean {
+  return (
+    doc.underground === true ||
+    doc.floors?.some(({ id }) => id === 'floor-natural-caverns') === true ||
+    doc.walls.some(({ id }) => id === 'entrance-threshold')
+  );
 }
 
 export type Selection = {
@@ -584,14 +608,20 @@ export function wallLength(wall: Wall): number {
 }
 
 export function wallThickness(wall: Wall): number {
-  return wall.thickness ?? (wall.type === 'city' ? defaultCityWallThickness : defaultWallThickness);
+  if (wall.thickness !== undefined) return wall.thickness;
+  switch (wall.type) {
+    case 'city':
+      return defaultCityWallThickness;
+    case 'palisade':
+      return defaultPalisadeThickness;
+    default:
+      return defaultWallThickness;
+  }
 }
 
 export function cityWallParapetWidth(wall: Wall): number {
   return cityParapetWidth * Math.min(1, wallThickness(wall));
 }
-
-const wallAngles = [0, 30, 45, 60, 90, 120, 135, 150, 180, 210, 225, 240, 270, 300, 315, 330];
 
 export function angleSnappedEnd(
   start: Point,
@@ -600,18 +630,13 @@ export function angleSnappedEnd(
 ): Point {
   const dx = pointer.x - start.x;
   const dy = pointer.y - start.y;
-  const bearing = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360;
-  const distance = (angle: number) =>
-    Math.min(Math.abs(angle - bearing), 360 - Math.abs(angle - bearing));
-  const angle = wallAngles.reduce((best, candidate) =>
-    distance(candidate) < distance(best) ? candidate : best,
-  );
+  const angle = ((Math.round((Math.atan2(dy, dx) * 4) / Math.PI) + 8) % 8) * 45;
   const radians = (angle * Math.PI) / 180;
   const x = angle % 180 === 90 ? 0 : Math.cos(radians);
   const y = angle % 180 === 0 ? 0 : Math.sin(radians);
   const xLimit = x === 0 ? Infinity : ((x > 0 ? bounds.width : 0) - start.x) / x;
   const yLimit = y === 0 ? Infinity : ((y > 0 ? bounds.height : 0) - start.y) / y;
-  const length = Math.min(dx * x + dy * y, xLimit, yLimit);
+  const length = Math.min(Math.hypot(dx, dy), xLimit, yLimit);
   return {
     x: Math.max(0, Math.min(bounds.width, start.x + x * length)),
     y: Math.max(0, Math.min(bounds.height, start.y + y * length)),
@@ -738,7 +763,7 @@ function openingOnWall(
         kind === 'river-wall-grate'),
   );
   for (const wall of doc.walls) {
-    if (wall.type === 'city') continue;
+    if (!isBuildingWall(wall)) continue;
     const length = wallLength(wall);
     if (length < halfWidth * 2) continue;
     const dx = wall.end.x - wall.start.x;
@@ -919,6 +944,7 @@ function isLocation(value: unknown): value is LocationDocument {
     !integerIn(value.width, minDimension, maxDimension) ||
     !integerIn(value.height, minDimension, maxDimension) ||
     !integerIn(value.cellSize, 16, 64) ||
+    (value.underground !== undefined && value.underground !== true) ||
     (value.timeOfDay !== undefined && value.timeOfDay !== 'day' && value.timeOfDay !== 'night') ||
     (value.season !== undefined && !member(value.season, seasons)) ||
     (value.ambientDarkness !== undefined &&
@@ -1013,11 +1039,12 @@ function isLocation(value: unknown): value is LocationDocument {
         (item.moss === undefined || (item.type === 'city' && typeof item.moss === 'boolean')) &&
         (item.crenellated === undefined ||
           (item.type === 'city' && typeof item.crenellated === 'boolean')) &&
-        (item.material === undefined || member(item.material, wallMaterials)) &&
+        (item.material === undefined ||
+          (item.type === 'palisade'
+            ? item.material === 'wood'
+            : member(item.material, wallMaterials))) &&
         (item.thickness === undefined ||
-          (item.type === 'city'
-            ? numberIn(item.thickness, minCityWallThickness, maxCityWallThickness)
-            : numberIn(item.thickness, minWallThickness, maxWallThickness))),
+          numberIn(item.thickness, ...wallThicknessLimits(item.type))),
     ) ||
     !objects<Prop>(
       value.props,
@@ -1085,7 +1112,7 @@ function isLocation(value: unknown): value is LocationDocument {
   const onWall = (item: Record<string, unknown>) =>
     typeof item.wallId === 'string' &&
     walls.has(item.wallId) &&
-    walls.get(item.wallId)?.type !== 'city' &&
+    isBuildingWall(walls.get(item.wallId)!) &&
     numberIn(item.position, 0, 1);
   if (
     value.windows !== undefined &&
@@ -1132,6 +1159,10 @@ export function decodeLocation(text: string): LocationDocument {
   } catch {
     throw new Error('This project file contains invalid JSON.');
   }
+  return decodeLocationValue(value);
+}
+
+export function decodeLocationValue(value: unknown): LocationDocument {
   if (!isLocation(value)) throw new Error('This file is not a valid version 1 location project.');
   const props = value.props.map((prop) =>
     isVase(prop.kind) && prop.rotation !== 0 ? { ...prop, rotation: 0 } : prop,
@@ -1148,12 +1179,12 @@ export function decodeLocation(text: string): LocationDocument {
   return { ...value, props };
 }
 
-export class LocationHistory {
-  private readonly past: LocationDocument[] = [];
-  private readonly future: LocationDocument[] = [];
-  private beforeGesture?: LocationDocument;
+export class SnapshotHistory<T extends object> {
+  private readonly past: T[] = [];
+  private readonly future: T[] = [];
+  private beforeGesture?: T;
 
-  constructor(public current: LocationDocument) {}
+  constructor(public current: T) {}
 
   get canUndo(): boolean {
     return this.past.length > 0;
@@ -1166,7 +1197,7 @@ export class LocationHistory {
     this.beforeGesture ??= this.current;
   }
 
-  update(next: LocationDocument): void {
+  update(next: T): void {
     if (next === this.current) return;
     if (!this.beforeGesture) this.remember(this.current);
     this.current = next;
@@ -1199,9 +1230,11 @@ export class LocationHistory {
     this.current = next;
   }
 
-  private remember(doc: LocationDocument): void {
+  private remember(doc: T): void {
     this.past.push(doc);
     if (this.past.length > 100) this.past.shift();
     this.future.length = 0;
   }
 }
+
+export class LocationHistory extends SnapshotHistory<LocationDocument> {}

@@ -1,4 +1,10 @@
-import { FieldKind, OutdoorKind } from './catalog';
+import {
+  FieldKind,
+  isStoneGatehouseKind,
+  outdoorCatalog,
+  OutdoorKind,
+  stoneGatehouseStyles,
+} from './catalog';
 import { paintCollapsedRubble, paintFountain } from './dungeon-detail-art';
 import {
   paintHangingLanternPost,
@@ -206,13 +212,17 @@ function paintDockPiling(ctx: Paint): void {
 }
 
 export function paintOutdoor(ctx: Paint, kind: OutdoorKind, lit: boolean): void {
+  if (isStoneGatehouseKind(kind)) {
+    const { barred, towers } = stoneGatehouseStyles[kind];
+    ctx.save();
+    ctx.scale(outdoorCatalog['stone-gatehouse'][1] / outdoorCatalog[kind][1], 1);
+    paintStoneGatehouse(ctx, barred, towers);
+    ctx.restore();
+    return;
+  }
   switch (kind) {
     case 'hanging-lantern-post':
       paintHangingLanternPost(ctx, lit);
-      break;
-    case 'stone-gatehouse':
-    case 'open-stone-gatehouse':
-      paintStoneGatehouse(ctx, kind === 'stone-gatehouse');
       break;
     case 'round-stone-tower':
       paintRoundStoneTower(ctx);

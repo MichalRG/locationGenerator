@@ -386,6 +386,7 @@
     "grass",
     "grass",
     "dirt",
+    "sand",
     "dirt",
     "dirt",
     "dirt",
@@ -407,7 +408,6 @@
     "dirt",
     "dirt",
     "dirt",
-    "dirt",
     "grass",
     "grass",
     "grass",
@@ -419,8 +419,8 @@
     "grass",
     "grass",
     "grass",
-    "dirt",
     "dirt",
+    "sand",
     "dirt",
     "dirt",
     "dirt",
@@ -454,6 +454,7 @@
     "grass",
     "grass",
     "dirt",
+    "sand",
     "dirt",
     "dirt",
     "dirt",
@@ -475,7 +476,6 @@
     "dirt",
     "dirt",
     "dirt",
-    "dirt",
     "grass",
     "grass",
     "grass",
@@ -555,13 +555,13 @@
     "grass",
     "grass",
     "grass",
-    "dirt",
-    "dirt",
-    "dirt",
-    "dirt",
-    "dirt",
     "dirt",
     "dirt",
+    "sand",
+    "sand",
+    "sand",
+    "sand",
+    "sand",
     "dirt",
     "dirt",
     "dirt",
@@ -591,6 +591,11 @@
     "grass",
     "grass",
     "dirt",
+    "sand",
+    "sand",
+    "sand",
+    "sand",
+    "sand",
     "dirt",
     "dirt",
     "dirt",
@@ -605,11 +610,6 @@
     "dirt",
     "dirt",
     "dirt",
-    "dirt",
-    "dirt",
-    "dirt",
-    "dirt",
-    "dirt",
     "grass",
     "grass",
     "grass",
@@ -624,11 +624,11 @@
     "grass",
     "grass",
     "grass",
-    "dirt",
-    "dirt",
-    "dirt",
     "dirt",
     "dirt",
+    "sand",
+    "sand",
+    "sand",
     "dirt",
     "dirt",
     "dirt",
@@ -834,10 +834,9 @@
         "y": 5
       },
       "id": "7b8539ba-85e8-4e93-bfd9-11d2f04d9f8d",
-      "type": "city",
-      "material": "stone",
-      "thickness": 0.65,
-      "crenellated": true
+      "type": "palisade",
+      "material": "wood",
+      "thickness": 0.45
     },
     {
       "start": {
@@ -849,10 +848,9 @@
         "y": 19.300000834668804
       },
       "id": "5b6e5c73-106a-4943-946d-bc11b916c5b1",
-      "type": "city",
-      "material": "stone",
-      "thickness": 0.65,
-      "crenellated": true
+      "type": "palisade",
+      "material": "wood",
+      "thickness": 0.45
     },
     {
       "start": {
@@ -864,10 +862,9 @@
         "y": 19.300000834668804
       },
       "id": "ab5afaad-89b3-4f5d-af48-28376146bb00",
-      "type": "city",
-      "material": "stone",
-      "thickness": 0.65,
-      "crenellated": true
+      "type": "palisade",
+      "material": "wood",
+      "thickness": 0.45
     },
     {
       "start": {
@@ -879,10 +876,9 @@
         "y": 19.300000834668804
       },
       "id": "3a08effb-fce3-47cb-b508-9ae9ce66ba15",
-      "type": "city",
-      "material": "stone",
-      "thickness": 0.65,
-      "crenellated": true
+      "type": "palisade",
+      "material": "wood",
+      "thickness": 0.45
     },
     {
       "start": {
@@ -894,10 +890,9 @@
         "y": 5
       },
       "id": "582edd2d-6683-4566-a2a2-66d56ce4c789",
-      "type": "city",
-      "material": "stone",
-      "thickness": 0.65,
-      "crenellated": true
+      "type": "palisade",
+      "material": "wood",
+      "thickness": 0.45
     }
   ],
   "doors": [],
@@ -1207,45 +1202,6 @@
       "scale": 1.24
     },
     {
-      "x": 6.5,
-      "y": 5,
-      "id": "0fd8ddc5-2080-4ad3-b268-eab601ec9c08",
-      "kind": "round-stone-tower",
-      "rotation": 0,
-      "scale": 0.91
-    },
-    {
-      "x": 27.5,
-      "y": 5,
-      "id": "aa16e395-d238-45ab-a40a-b9dcd7082432",
-      "kind": "round-stone-tower",
-      "rotation": 0,
-      "scale": 0.91
-    },
-    {
-      "x": 27.5,
-      "y": 19.300000834668804,
-      "id": "c011d6e6-eeca-42a7-842c-0b7d7cb3f2ac",
-      "kind": "round-stone-tower",
-      "rotation": 0,
-      "scale": 0.91
-    },
-    {
-      "x": 6.5,
-      "y": 19.300000834668804,
-      "id": "57bdaf03-4526-44e2-864c-2672dc956c35",
-      "kind": "round-stone-tower",
-      "rotation": 0,
-      "scale": 0.91
-    },
-    {
-      "x": 17,
-      "y": 19.199999165331196,
-      "id": "4b003d37-0f76-4e1c-9aa1-b87655453b55",
-      "kind": "open-stone-gatehouse",
-      "rotation": 0
-    },
-    {
       "x": 17,
       "y": 8.099999582665598,
       "id": "43b47abb-f7d8-47bc-9a23-912fcc9f8bb0",
@@ -1474,24 +1430,24 @@
       "scale": 1.04
     },
     {
-      "x": 9.5,
-      "y": 16.6500004173344,
+      "x": 7.800000834668803,
+      "y": 11.099999582665598,
       "id": "2adc8f7b-2447-4b6a-97d0-3d94c8fff5ff",
       "kind": "straw-training-dummy",
       "rotation": 0,
       "scale": 0.97
     },
     {
-      "x": 9.5,
-      "y": 18.0999995826656,
+      "x": 7.800000834668803,
+      "y": 13.25,
       "id": "a9cbfbf4-66ee-4087-ae96-0aae7ae9fada",
       "kind": "straw-training-dummy",
       "rotation": 0,
       "scale": 0.97
     },
     {
-      "x": 11.300000834668804,
-      "y": 17.949999165331196,
+      "x": 8.650000417334402,
+      "y": 18.270000751201923,
       "id": "d7325b0e-27b4-40c5-ac75-0eeb903faba0",
       "kind": "wooden-archery-target",
       "rotation": 90
@@ -1577,16 +1533,16 @@
       "scale": 1.2
     },
     {
-      "x": 10.599999582665598,
-      "y": 16.699999165331196,
+      "x": 8.03000008346688,
+      "y": 12.099999582665598,
       "id": "3046bfac-7ff4-4f02-b0f9-18f8ce89d047",
       "kind": "red-dark-knight",
       "rotation": 0,
       "scale": 1.2
     },
     {
-      "x": 12.150000417334402,
-      "y": 18.0999995826656,
+      "x": 8.150000417334402,
+      "y": 14.400000417334402,
       "id": "e6276205-f0d8-4eaa-9aa1-1ffb363b2060",
       "kind": "red-dark-knight",
       "rotation": 0,
@@ -1617,12 +1573,144 @@
       "scale": 1.2
     },
     {
-      "x": 7,
-      "y": 16.5,
+      "x": 7.400000417334402,
+      "y": 9.7000002086672,
       "id": "2f707038-cebd-4784-9cfe-f0d9efdb13fa",
       "kind": "red-dark-knight",
       "rotation": 0,
       "scale": 1.2
+    },
+    {
+      "x": 17,
+      "y": 19.300000834668804,
+      "id": "ba49462b-fecb-404c-947c-e171a1add17b",
+      "kind": "open-timber-gate",
+      "rotation": 0,
+      "scale": 2.02
+    },
+    {
+      "x": 7.25,
+      "y": 5.849999582665598,
+      "id": "eb7a864a-bdb2-4308-99d4-eae6a6563ffb",
+      "kind": "hanging-lantern-post",
+      "rotation": 0,
+      "scale": 0.92
+    },
+    {
+      "x": 26.75,
+      "y": 5.849999582665598,
+      "id": "0e77dc00-595d-4e9e-bbdc-104dcb8b1534",
+      "kind": "hanging-lantern-post",
+      "rotation": 0,
+      "scale": 0.92
+    },
+    {
+      "x": 26.75,
+      "y": 18.550000834668804,
+      "id": "cb86e3a2-d4dc-4c7e-bd36-8f45500af758",
+      "kind": "hanging-lantern-post",
+      "rotation": 0,
+      "scale": 0.92
+    },
+    {
+      "x": 7.25,
+      "y": 18.550000834668804,
+      "id": "9f8a4d33-112b-4670-b441-267511dfc228",
+      "kind": "hanging-lantern-post",
+      "rotation": 0,
+      "scale": 0.92
+    },
+    {
+      "x": 13.050000834668804,
+      "y": 7.849999582665598,
+      "id": "1581373e-f840-4b97-bcfb-60f65afda1c3",
+      "kind": "small-canvas-tent",
+      "rotation": 90
+    },
+    {
+      "x": 13.550000834668804,
+      "y": 11.800000834668804,
+      "id": "ef9966a6-0bec-44bc-9db5-de28d886c30d",
+      "kind": "small-canvas-tent",
+      "rotation": 90
+    },
+    {
+      "x": 20.75,
+      "y": 7.900000417334402,
+      "id": "0c4216ca-f496-4dec-82ba-9bae6fbd47ed",
+      "kind": "small-canvas-tent",
+      "rotation": 270,
+      "scale": 1.15
+    },
+    {
+      "x": 21.5,
+      "y": 11.550000834668804,
+      "id": "6d4a295d-2725-487b-83f3-c2acdc50fc33",
+      "kind": "small-canvas-tent",
+      "rotation": 270,
+      "scale": 1.15
+    },
+    {
+      "x": 10.25,
+      "y": 15.650000417334402,
+      "id": "d76a2573-1e11-45ff-9dce-357213024fce",
+      "kind": "long-timber-rail-fence",
+      "rotation": 0,
+      "scale": 1.05
+    },
+    {
+      "x": 8.650000417334402,
+      "y": 16.71999991653312,
+      "id": "c5504957-080f-4882-bcb8-dc6c22b7032e",
+      "kind": "wooden-archery-target",
+      "rotation": 90
+    },
+    {
+      "x": 13.120000333867521,
+      "y": 18.270000751201923,
+      "id": "bfe4d14b-b717-4536-ba1f-8b121933073b",
+      "kind": "green-spear-knight",
+      "rotation": 0,
+      "scale": 1.18
+    },
+    {
+      "x": 13.120000333867521,
+      "y": 16.71999991653312,
+      "id": "2ef6a4c0-8472-4e25-851e-340ea3633980",
+      "kind": "green-spear-knight",
+      "rotation": 0,
+      "scale": 1.18
+    },
+    {
+      "x": 9.150000417334402,
+      "y": 6.150000417334402,
+      "id": "4c801a3f-1702-4038-aa6c-5779296ba1b6",
+      "kind": "farm-cart",
+      "rotation": 270,
+      "scale": 1.25
+    },
+    {
+      "x": 11.229999248798077,
+      "y": 6.150000417334402,
+      "id": "8819148b-06b2-417d-9e81-e28c252e2013",
+      "kind": "horse",
+      "rotation": 90
+    },
+    {
+      "x": 24.769998664529915,
+      "y": 6.150000417334402,
+      "id": "18e8f362-6a85-4562-9261-99f6df31eb69",
+      "kind": "covered-wagon",
+      "rotation": 90,
+      "scale": 1.16
+    },
+    {
+      "x": 22.56000016693376,
+      "y": 6.150000417334402,
+      "id": "00781e19-cb6c-4c55-815f-dd3d7c0ac5a8",
+      "kind": "chestnut-horse",
+      "rotation": 270,
+      "scale": 1.18
     }
   ],
   "layers": [
@@ -1810,6 +1898,18 @@
         65534
       ]
     ],
+    "347": [
+      [
+        "sand",
+        65534
+      ]
+    ],
+    "348": [
+      [
+        "sand",
+        30513
+      ]
+    ],
     "367": [
       [
         "dirt",
@@ -1828,6 +1928,12 @@
         52424
       ]
     ],
+    "382": [
+      [
+        "sand",
+        30583
+      ]
+    ],
     "403": [
       [
         "dirt",
@@ -1838,6 +1944,12 @@
       [
         "dirt",
         52428
+      ]
+    ],
+    "416": [
+      [
+        "sand",
+        30583
       ]
     ],
     "437": [
@@ -1852,6 +1964,12 @@
         34956
       ]
     ],
+    "450": [
+      [
+        "sand",
+        30583
+      ]
+    ],
     "471": [
       [
         "dirt",
@@ -1862,6 +1980,18 @@
       [
         "dirt",
         61183
+      ]
+    ],
+    "483": [
+      [
+        "sand",
+        61439
+      ]
+    ],
+    "484": [
+      [
+        "sand",
+        14199
       ]
     ],
     "504": [
@@ -1876,10 +2006,64 @@
         65518
       ]
     ],
+    "517": [
+      [
+        "sand",
+        12
+      ]
+    ],
+    "518": [
+      [
+        "sand",
+        65217
+      ]
+    ],
+    "519": [
+      [
+        "sand",
+        65520
+      ]
+    ],
+    "520": [
+      [
+        "sand",
+        65520
+      ]
+    ],
+    "521": [
+      [
+        "sand",
+        65520
+      ]
+    ],
+    "522": [
+      [
+        "sand",
+        65392
+      ]
+    ],
+    "523": [
+      [
+        "sand",
+        4096
+      ]
+    ],
     "538": [
       [
         "dirt",
         4369
+      ]
+    ],
+    "551": [
+      [
+        "sand",
+        52424
+      ]
+    ],
+    "557": [
+      [
+        "sand",
+        30579
       ]
     ],
     "572": [
@@ -1894,6 +2078,18 @@
         61183
       ]
     ],
+    "585": [
+      [
+        "sand",
+        52428
+      ]
+    ],
+    "591": [
+      [
+        "sand",
+        14199
+      ]
+    ],
     "605": [
       [
         "dirt",
@@ -1904,6 +2100,30 @@
       [
         "dirt",
         35020
+      ]
+    ],
+    "619": [
+      [
+        "sand",
+        8
+      ]
+    ],
+    "620": [
+      [
+        "sand",
+        36607
+      ]
+    ],
+    "624": [
+      [
+        "sand",
+        16383
+      ]
+    ],
+    "625": [
+      [
+        "sand",
+        19
       ]
     ],
     "639": [

@@ -2,9 +2,10 @@ import { addCaveLake } from './dungeon-lake';
 import { floorRegions, hitsFloor } from './floors';
 import { addWall, Lot, pick, Random, tryProp } from './generation-layout';
 import { CaveOptions } from './generation-options';
-import { Floor, LocationDocument, Point, PropKind, Wall } from './location';
+import { Floor, LocationDocument, Point, Prop, PropKind, Wall } from './location';
 import { propFootprint } from './placement';
 import { noise } from './prop-art';
+import { landingOverlaps, reserveUndergroundLandings } from './underground-landings';
 
 const samplesPerTile = 3;
 
@@ -59,6 +60,7 @@ function planCaverns(
     }));
     const score = (point: Point) => {
       if (caverns.length) return Math.min(...caverns.map((cave) => distance(cave, point)));
+      if (!options.externalExit) return -distance(point, { x: width / 2, y: height / 2 });
       switch (options.entrance) {
         case 'north':
           return height - point.y;
@@ -196,7 +198,12 @@ function lakeSite(cavern: Cavern): Lot {
   return { x, y, width: right - x, height: bottom - y };
 }
 
-export function generateCave(doc: LocationDocument, random: Random, options: CaveOptions): void {
+export function generateCave(
+  doc: LocationDocument,
+  random: Random,
+  options: CaveOptions,
+  alignedStairs: readonly Prop[] = [],
+): void {
   const { width, height } = doc;
   const columns = width * samplesPerTile;
   const rows = height * samplesPerTile;
@@ -280,9 +287,26 @@ export function generateCave(doc: LocationDocument, random: Random, options: Cav
       random() * 6.28,
     );
   }
-  carveTunnel(mouth, entry, 1.08, 0.65, 0.35, true);
+  const landings = reserveUndergroundLandings(doc, alignedStairs);
+  for (const { stair, area } of landings) {
+    const nearest = caverns.reduce((a, b) => (distance(a, stair) <= distance(b, stair) ? a : b));
+    carveTunnel(stair, nearest, 1.14, 0, 0, true);
+    sample(
+      area.x + area.width / 2,
+      area.y + area.height / 2,
+      area.width / 2,
+      area.height / 2,
+      () => true,
+      true,
+    );
+  }
+  if (options.externalExit) carveTunnel(mouth, entry, 1.08, 0.65, 0.35, true);
   const center = align * samplesPerTile + 1;
-  const start = northSouth ? border * columns + center : center * columns + border;
+  const start = options.externalExit
+    ? northSouth
+      ? border * columns + center
+      : center * columns + border
+    : Math.floor(entry.y * samplesPerTile) * columns + Math.floor(entry.x * samplesPerTile);
   const open = new Set([start]);
   for (const tile of open) {
     for (const neighbor of gridNeighbors(tile, columns, rows))
@@ -293,21 +317,24 @@ export function generateCave(doc: LocationDocument, random: Random, options: Cav
   for (const ring of [floor.outline, ...floor.holes]) {
     for (const [i, start] of ring.entries()) {
       const end = ring[(i + 1) % ring.length];
-      if (start[axis] !== edge || end[axis] !== edge)
+      if (!options.externalExit || start[axis] !== edge || end[axis] !== edge)
         addWall(doc, start, end, { material: 'rock-face', thickness: 0.34 });
     }
   }
 
   const lakes = [...caverns].map(lakeSite).sort((a, b) => b.width * b.height - a.width * a.height);
-  const lake = lakes.find(
-    ({ x, y, width, height }) =>
+  const lake = lakes.find((lot) => {
+    const { x, y, width, height } = lot;
+    return (
       Math.min(width, height) >= 5 &&
+      !landingOverlaps(landings, lot) &&
       [-0.29, 0, 0.29].every((u) =>
         [-0.29, 0, 0.29].every((v) =>
           hitsFloor(floor, { x: x + (0.5 + u) * width, y: y + (0.5 + v) * height }),
         ),
-      ),
-  );
+      )
+    );
+  });
   if (lake) addCaveLake(doc, lake, floor, options.lake);
 
   const place = (kind: PropKind, point: Point, scale: number) => {

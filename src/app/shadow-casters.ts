@@ -1,4 +1,11 @@
-import { creatureFamilies, isCatalogKind, isCreatureKind } from './catalog';
+import {
+  creatureFamilies,
+  isCatalogKind,
+  isCreatureKind,
+  isStoneGatehouseKind,
+  outdoorCatalog,
+  stoneGatehouseStyles,
+} from './catalog';
 import {
   beerServingKinds,
   graveSprites,
@@ -195,22 +202,22 @@ export interface WorldCaster extends Profile {
 
 export function propLightOccluders(doc: LocationDocument): WorldCaster[] {
   return doc.props.flatMap((prop) => {
-    if (
-      !prop.shadowCaster &&
-      (prop.kind === 'stone-gatehouse' || prop.kind === 'open-stone-gatehouse')
-    ) {
-      const { width, height } = rectangularPropSize(prop.kind)!;
-      const towers: ShadowCaster[] = [-1, 1].map((side) => ({
+    if (!prop.shadowCaster && isStoneGatehouseKind(prop.kind)) {
+      const { barred, towers } = stoneGatehouseStyles[prop.kind];
+      const [, width, height] = outdoorCatalog['stone-gatehouse'];
+      const sides: ShadowCaster[] = [-1, 1].map((side) => ({
         enabled: true,
-        vertices: oval(width * 0.16, height * 0.3).map(({ x, y }) => ({
-          x: x + side * width * 0.324,
-          y,
-        })),
-        height: 2.4,
-        opacity: 0.97,
+        vertices: towers
+          ? oval(width * 0.16, height * 0.3).map(({ x, y }) => ({ x: x + side * width * 0.324, y }))
+          : beveled(width * 0.06, height * 0.14, 0.025).map(({ x, y }) => ({
+              x: x + side * width * 0.254,
+              y: y + height * 0.185,
+            })),
+        height: towers ? 2.4 : 1.28,
+        opacity: towers ? 0.97 : 0.9,
       }));
-      if (prop.kind === 'stone-gatehouse')
-        towers.push({
+      if (barred)
+        sides.push({
           enabled: true,
           vertices: beveled(width * 0.17, height * 0.05, 0.025).map(({ x, y }) => ({
             x,
@@ -219,7 +226,7 @@ export function propLightOccluders(doc: LocationDocument): WorldCaster[] {
           height: 1.28,
           opacity: 0.45,
         });
-      return towers.flatMap((caster) => worldCaster(prop, caster) ?? []);
+      return sides.flatMap((caster) => worldCaster(prop, caster) ?? []);
     }
     return worldCaster(prop) ?? [];
   });

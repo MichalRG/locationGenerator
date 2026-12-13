@@ -1,4 +1,13 @@
-import { Point, Prop, StairKind, isStair, propScaleAxes, stairSize } from './location';
+import {
+  Point,
+  Prop,
+  StairKind,
+  isStair,
+  propLayer,
+  propLayers,
+  propScaleAxes,
+  stairSize,
+} from './location';
 
 interface Bounds {
   left: number;
@@ -26,6 +35,15 @@ export interface StairFlight {
   body: Bounds[];
   deck: StairSection[];
   arrow: Point;
+}
+
+export function hitsStairFlight(point: Point, flight: StairFlight): boolean {
+  const { angle, body } = flight;
+  const x = point.x * Math.cos(angle) + point.y * Math.sin(angle);
+  const y = point.y * Math.cos(angle) - point.x * Math.sin(angle);
+  return body.some(
+    ({ left, right, top, bottom }) => x >= left && x <= right && y >= top && y <= bottom,
+  );
 }
 
 interface Join {
@@ -186,4 +204,23 @@ export function stairFlights(props: Prop[]): Map<string, StairFlight> {
     }
   }
   return flights;
+}
+
+export function stairGroups(props: Prop[]): Prop[][] {
+  const stairs = props.filter(({ kind }) => isStair(kind));
+  const byId = new Map(stairs.map((stair) => [stair.id, stair]));
+  const flights = new Map(
+    propLayers.flatMap((layer) => [
+      ...stairFlights(stairs.filter((stair) => propLayer(stair) === layer)),
+    ]),
+  );
+  const seen = new Set<string>();
+  const groups: Prop[][] = [];
+  for (const stair of stairs) {
+    if (seen.has(stair.id)) continue;
+    const ids = flights.get(stair.id)?.ids ?? [stair.id];
+    for (const id of ids) seen.add(id);
+    groups.push(ids.map((id) => byId.get(id)!));
+  }
+  return groups;
 }

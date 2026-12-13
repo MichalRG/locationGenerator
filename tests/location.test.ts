@@ -226,23 +226,25 @@ describe('projects', () => {
 
 describe('wall angle snapping', () => {
   it.each([
-    [5, 0],
-    [35, 30],
-    [49, 45],
-    [55, 60],
-    [94, 90],
-    [154, 150],
-    [214, 210],
-    [274, 270],
-    [334, 330],
-    [359, 0],
-  ])('snaps a bearing of %i° to %i°', (degrees, expected) => {
+    [5.2, 0],
+    [35.7, 45],
+    [44.6, 45],
+    [55.2, 45],
+    [89.8, 90],
+    [154.1, 135],
+    [184.1, 180],
+    [214.9, 225],
+    [274.2, 270],
+    [334.3, 315],
+    [359.8, 0],
+  ])('snaps a bearing of %f° to %i° without changing its length', (degrees, expected) => {
     const start = { x: 4, y: 4 };
     const radians = (degrees * Math.PI) / 180;
     const point = { x: start.x + 3 * Math.cos(radians), y: start.y + 3 * Math.sin(radians) };
     const end = angleSnappedEnd(start, point, { width: 8, height: 8 });
     const bearing = (Math.atan2(end.y - start.y, end.x - start.x) * 180) / Math.PI;
     expect((bearing + 360) % 360).toBeCloseTo(expected);
+    expect(Math.hypot(end.x - start.x, end.y - start.y)).toBeCloseTo(3);
   });
 
   it('stops at the edge without changing the angle', () => {

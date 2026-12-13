@@ -13,6 +13,7 @@ import {
   canHangWeapon,
   doorHalfWidth,
   doorLeaves,
+  isBuildingWall,
   isRectangularProp,
   isCeilingLight,
   isFireplace,
@@ -763,7 +764,7 @@ export function wallPropOnWall(
   let nearest: Prop | undefined;
   let distanceToWall = Math.max(0.65, (size.height * scale.y) / 2 + 0.24);
   for (const wall of doc.walls) {
-    if (masonry && wall.type === 'city') continue;
+    if (masonry && !isBuildingWall(wall)) continue;
     const length = wallLength(wall);
     if (riverGrate) {
       for (const position of [0, 1]) {

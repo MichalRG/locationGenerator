@@ -1,7 +1,7 @@
 import { RiverFlowPath } from './location';
 import Konva from 'konva/lib/Core';
 import { paintDoor, paintProp, painter, tracePropOutline } from './art';
-import { maxCanvasPixels } from './canvas-limits';
+import { boundedCanvasDensity, maxCanvasPixels } from './canvas-limits';
 import { traceFloor } from './floor-art';
 import { ambientDarkness } from './lighting';
 import {
@@ -15,6 +15,7 @@ import {
   Selection,
   Wall,
   doorHalfWidth,
+  isUndergroundLocation,
   wallPoint,
   windowHalfWidth,
 } from './location';
@@ -57,6 +58,10 @@ export class MapSurface {
   private effectsDirty = true;
   private overlayDirty = true;
   private drawnDoc?: LocationDocument;
+  private drawnLower?: LocationDocument;
+  private lowerImageDoc?: LocationDocument;
+  private lowerImage?: HTMLCanvasElement;
+  private lowerPainter?: ReturnType<typeof painter>;
   private drawnGhost?: Prop;
   private drawnGrid?: boolean;
   private mapSprites = new Set<Promise<void>>();
@@ -74,6 +79,7 @@ export class MapSurface {
   constructor(
     host: HTMLDivElement,
     public doc: LocationDocument,
+    public lowerLevel?: LocationDocument,
   ) {
     this.stage = new Konva.Stage({
       container: host,
@@ -91,9 +97,14 @@ export class MapSurface {
         ctx.shadowBlur = 18 * Konva.pixelRatio;
         ctx.fillRect(0, 0, this.doc.width, this.doc.height);
         ctx.shadowBlur = 0;
-        this.paint.base(ctx, this.doc, this.ghost, this.waterTime, {
-          pixelsPerTile: this.scale * Konva.pixelRatio,
-        });
+        this.paintMap(
+          ctx,
+          this.doc,
+          this.drawnLower,
+          this.ghost,
+          this.waterTime,
+          this.scale * Konva.pixelRatio,
+        );
         ctx.restore();
       },
     });
@@ -151,6 +162,15 @@ export class MapSurface {
     return this.preview.prop?.blocked ? undefined : this.preview.prop?.pose;
   }
 
+  private get visibleLowerLevel(): LocationDocument | undefined {
+    return this.lowerLevel &&
+      this.doc.terrain.includes('void') &&
+      !isUndergroundLocation(this.doc) &&
+      !isUndergroundLocation(this.lowerLevel)
+      ? this.lowerLevel
+      : undefined;
+  }
+
   resize(width: number, height: number): void {
     if (!width || !height) return;
     this.stage.size({ width, height });
@@ -175,6 +195,15 @@ export class MapSurface {
     return { x: (point.x - this.origin.x) / this.scale, y: (point.y - this.origin.y) / this.scale };
   }
 
+  reveal(point: Point): void {
+    const width = this.stage.width();
+    const height = this.stage.height();
+    const x = this.origin.x + point.x * this.scale;
+    const y = this.origin.y + point.y * this.scale;
+    if (x >= 0 && x <= width && y >= 0 && y <= height) return;
+    this.pan(width / 2 - x, height / 2 - y);
+  }
+
   zoomBy(factor: number, anchor = { x: this.stage.width() / 2, y: this.stage.height() / 2 }): void {
     const point = this.at(anchor);
     this.zoom = Math.max(0.35, Math.min(7, this.zoom * factor));
@@ -189,8 +218,10 @@ export class MapSurface {
   }
 
   draw(cameraChanged = false): void {
-    if (this.doc.props !== this.drawnDoc?.props) {
+    const lower = this.visibleLowerLevel;
+    if (this.doc.props !== this.drawnDoc?.props || lower?.props !== this.drawnLower?.props) {
       this.mapSprites = loadMapSprites(this.doc.props);
+      if (lower) for (const pending of loadMapSprites(lower.props)) this.mapSprites.add(pending);
       for (const pending of this.mapSprites) this.watchSprite(pending);
     }
     const previewKind = this.preview.prop?.pose.kind;
@@ -198,10 +229,14 @@ export class MapSurface {
     if (this.previewSprite) this.watchSprite(this.previewSprite);
 
     this.baseDirty ||=
-      cameraChanged || this.doc !== this.drawnDoc || this.ghost !== this.drawnGhost;
+      cameraChanged ||
+      this.doc !== this.drawnDoc ||
+      lower !== this.drawnLower ||
+      this.ghost !== this.drawnGhost;
     this.effectsDirty ||= this.baseDirty || this.grid !== this.drawnGrid;
     this.overlayDirty = true;
     this.drawnDoc = this.doc;
+    this.drawnLower = lower;
     this.drawnGhost = this.ghost;
     this.drawnGrid = this.grid;
     this.requestFrame();
@@ -214,6 +249,7 @@ export class MapSurface {
       if (this.destroyed) return;
       if (this.mapSprites.delete(pending)) {
         this.paint.invalidateSprites();
+        this.lowerImageDoc = undefined;
         this.baseDirty = this.effectsDirty = true;
       }
       if (this.previewSprite === pending) {
@@ -270,12 +306,14 @@ export class MapSurface {
 
   async exportPng(grid: boolean): Promise<Blob> {
     const doc = this.doc;
+    const lower = this.visibleLowerLevel;
     const width = doc.width * doc.cellSize;
     const height = doc.height * doc.cellSize;
     if (width * height > maxCanvasPixels) {
       throw new Error(`The ${width} × ${height} PNG exceeds the portable canvas size limit.`);
     }
     await Promise.all(loadMapSprites(doc.props));
+    if (lower) await Promise.all(loadMapSprites(lower.props));
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
@@ -283,7 +321,7 @@ export class MapSurface {
     if (!context) throw new Error('Could not allocate an export canvas.');
     context.scale(doc.cellSize, doc.cellSize);
     this.paint.invalidateSprites();
-    this.paint.base(context, doc);
+    this.paintMap(context, doc, lower);
     this.paint.effects(context, doc, grid);
     return new Promise((resolve, reject) => {
       canvas.toBlob(
@@ -291,6 +329,43 @@ export class MapSurface {
         'image/png',
       );
     });
+  }
+
+  private paintMap(
+    ctx: CanvasRenderingContext2D,
+    doc: LocationDocument,
+    lower?: LocationDocument,
+    ghost?: Prop,
+    time?: number,
+    pixelsPerTile?: number,
+  ): void {
+    if (lower && this.lowerImageDoc !== lower) {
+      const image = (this.lowerImage ??= document.createElement('canvas'));
+      const density = boundedCanvasDensity(lower.width, lower.height, 24);
+      image.width = lower.width * density;
+      image.height = lower.height * density;
+      const context = image.getContext('2d');
+      if (context) {
+        const paint = (this.lowerPainter ??= painter());
+        paint.invalidateSprites();
+        context.scale(density, density);
+        paint.base(context, lower);
+        paint.effects(context, lower, false);
+        context.fillStyle = '#0b100e70';
+        context.fillRect(0, 0, lower.width, lower.height);
+        this.lowerImageDoc = lower;
+      }
+    }
+    const image = lower && this.lowerImageDoc === lower ? this.lowerImage : undefined;
+    if (image) ctx.drawImage(image, 0, 0, doc.width, doc.height);
+    this.paint.base(
+      ctx,
+      doc,
+      ghost,
+      time,
+      pixelsPerTile === undefined ? undefined : { pixelsPerTile },
+      !!image,
+    );
   }
 
   private drawOverlay(ctx: CanvasRenderingContext2D): void {

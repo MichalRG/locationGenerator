@@ -20,6 +20,7 @@ import {
 } from './location';
 import { hitsWindow } from './wall-art';
 import { propPaintOrder } from './placement';
+import { hitsStairFlight, stairFlights } from './stairs';
 
 export interface SelectionBox {
   x: number;
@@ -52,9 +53,13 @@ export function selectionAt(
       case 'ground-props':
       case 'overhead':
       case 'props': {
-        const match = propPaintOrder(doc.props.filter((prop) => propLayer(prop) === kind)).findLast(
-          (prop) => hitsProp(point, prop),
-        );
+        const props = doc.props.filter((prop) => propLayer(prop) === kind);
+        const flights = stairFlights(props);
+        const match = propPaintOrder(props).findLast((prop) => {
+          if (hitsProp(point, prop)) return true;
+          const flight = flights.get(prop.id);
+          return flight?.ids[0] === prop.id && hitsStairFlight(point, flight);
+        });
         if (match) return { kind: 'props', id: match.id };
         break;
       }

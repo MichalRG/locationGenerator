@@ -41,10 +41,25 @@ import { interiorCatalog } from './interior-sprites';
 
 type Listing = readonly [name: string, width: number, height: number];
 
+export const stoneGatehouseStyles = {
+  'stone-gatehouse': { barred: true, towers: true },
+  'open-stone-gatehouse': { barred: false, towers: true },
+  'barred-stone-gate': { barred: true, towers: false },
+  'open-stone-gate': { barred: false, towers: false },
+} as const;
+export type StoneGatehouseKind = keyof typeof stoneGatehouseStyles;
+export const stoneGatehouseKinds = Object.keys(stoneGatehouseStyles) as StoneGatehouseKind[];
+
+export function isStoneGatehouseKind(kind: string): kind is StoneGatehouseKind {
+  return Object.hasOwn(stoneGatehouseStyles, kind);
+}
+
 export const outdoorCatalog = {
   'hanging-lantern-post': ['Hanging lantern post', 0.79, 1.03],
   'stone-gatehouse': ['Barred stone gatehouse', 4.8, 2.8],
   'open-stone-gatehouse': ['Open stone gatehouse', 4.8, 2.8],
+  'barred-stone-gate': ['Barred stone gate without towers', 3.2, 2.8],
+  'open-stone-gate': ['Open stone gate without towers', 3.2, 2.8],
   'round-stone-tower': ['Round stone tower', 2.45, 2.45],
   'collapsed-rubble': ['Collapsed rubble', 0.94, 1.12],
   lighthouse: ['Lighthouse', 2.08, 2.08],

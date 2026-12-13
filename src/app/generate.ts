@@ -6,7 +6,8 @@ import { generateFarm } from './generate-farm';
 import { generateCity } from './generate-settlements';
 import { seededRandom } from './generation-layout';
 import { defaultGenerationOptions, GenerationOverrides, Preset } from './generation-options';
-import { blankLocation, LocationDocument } from './location';
+import { blankLocation, LocationDocument, Prop } from './location';
+import { locationProject, LocationProject } from './location-project';
 
 export type { Preset } from './generation-options';
 
@@ -25,7 +26,39 @@ export function generateLocation(
   height: number,
   seed: string,
   options: GenerationOverrides = {},
+  alignedStairs: readonly Prop[] = [],
 ): LocationDocument {
+  return generateMaps(preset, width, height, seed, options, false, alignedStairs).doc;
+}
+
+export function generateProject(
+  preset: Preset,
+  width: number,
+  height: number,
+  seed: string,
+  options: GenerationOverrides = {},
+): LocationProject {
+  const { doc, upper } = generateMaps(preset, width, height, seed, options, true);
+  const project = locationProject(doc);
+  if (upper) {
+    project.levels.push({ id: 'upper', name: 'Upper level', map: upper.map });
+    project.stairLinks = upper.pairs.map(([ground, upstairs]) => [
+      { levelId: 'ground', propId: ground },
+      { levelId: 'upper', propId: upstairs },
+    ]);
+  }
+  return project;
+}
+
+function generateMaps(
+  preset: Preset,
+  width: number,
+  height: number,
+  seed: string,
+  options: GenerationOverrides,
+  includeUpper: boolean,
+  alignedStairs: readonly Prop[] = [],
+) {
   const doc = blankLocation(
     width,
     height,
@@ -36,6 +69,7 @@ export function generateLocation(
   doc.name = names[preset];
   if (options.timeOfDay === 'night') doc.timeOfDay = 'night';
   const random = seededRandom(doc.seed);
+  let upper: ReturnType<typeof generateCastle>;
   switch (preset) {
     case 'forest':
       generateForest(doc, random, { ...defaults.forest, ...options.forest });
@@ -44,17 +78,19 @@ export function generateLocation(
       generateFarm(doc, random, { ...defaults.farm, ...options.farm });
       break;
     case 'dungeon':
-      generateDungeon(doc, random, { ...defaults.dungeon, ...options.dungeon });
+      doc.underground = true;
+      generateDungeon(doc, random, { ...defaults.dungeon, ...options.dungeon }, alignedStairs);
       break;
     case 'cave':
-      generateCave(doc, random, { ...defaults.cave, ...options.cave });
+      doc.underground = true;
+      generateCave(doc, random, { ...defaults.cave, ...options.cave }, alignedStairs);
       break;
     case 'city':
       generateCity(doc, random, { ...defaults.city, ...options.city });
       break;
     case 'castle':
-      generateCastle(doc, random, { ...defaults.castle, ...options.castle });
+      upper = generateCastle(doc, random, { ...defaults.castle, ...options.castle }, includeUpper);
       break;
   }
-  return doc;
+  return { doc, upper };
 }

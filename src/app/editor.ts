@@ -17,6 +17,7 @@ import { FormsModule } from '@angular/forms';
 import { paintPropPreview, terrainSwatches } from './art';
 import {
   catalog,
+  stoneGatehouseKinds,
   CatalogKind,
   creatureFamilies,
   creatureKinds,
@@ -29,7 +30,8 @@ import { ElevationAction, elevationActions, ElevationStroke } from './elevation'
 import { isFence, isReplacedFence } from './fences';
 import { flagstonePreview } from './flagstone-art';
 import { floorRegions, hitsFloor, sameFloor, wallInteriorSide } from './floors';
-import { generateLocation, Preset } from './generate';
+import { generateLocation, generateProject, Preset } from './generate';
+import { castleSupportsUpperLevel } from './generate-castle';
 import { farmHouseLimit } from './generate-farm';
 import { defaultGenerationOptions, forestCottageLimit } from './generation-options';
 import { IconComponent } from './icon';
@@ -95,9 +97,9 @@ import {
   changePropKind,
   bushKinds,
   cartKinds,
-  decodeLocation,
   defaultBlanketColor,
   defaultCityWallThickness,
+  defaultPalisadeThickness,
   defaultCushionColor,
   defaultWallThickness,
   DoorMaterial,
@@ -105,7 +107,6 @@ import {
   doorMaterials,
   doorOnWall,
   doorRotations,
-  encodeLocation,
   FabricKind,
   fireKinds,
   fireplaceKinds,
@@ -122,25 +123,21 @@ import {
   isPropColor,
   isPropLayer,
   isStoneTrack,
+  isStair,
   weaponKinds,
   WeaponKind,
   LocationDocument,
   AnimationSettings,
   animationSettings,
-  LocationHistory,
   LightSettings,
   MapLayer,
   MapWindow,
   maxDimension,
   maxLightOffset,
   maxLightRadius,
-  maxCityWallThickness,
   maxPropScale,
-  maxWallThickness,
   minDimension,
-  minCityWallThickness,
   minPropScale,
-  minWallThickness,
   mountedPropPose,
   Point,
   propKinds,
@@ -176,11 +173,24 @@ import {
   wallMaterials,
   wallPoint,
   wallThickness,
+  wallThicknessLimits,
   wallTypes,
   WindowMaterial,
   windowMaterials,
   windowOnWall,
 } from './location';
+import {
+  decodeProject,
+  encodeProject,
+  LevelDirection,
+  LocationProject,
+  locationProject,
+  projectFileLimit,
+  ProjectHistory,
+  StairEndpoint,
+  stairDestination,
+  stairNavigationDestination,
+} from './location-project';
 import { stoneTrackPreview } from './stone-track-art';
 import {
   canPlaceProp,
@@ -369,7 +379,7 @@ const propFamilies: readonly { name: string; kinds: readonly PropKind[] }[] = [
   { name: 'Boulder', kinds: boulderKinds },
   { name: 'Fire', kinds: fireKinds },
   { name: 'Torch', kinds: torchKinds },
-  { name: 'Stone gatehouse', kinds: ['stone-gatehouse', 'open-stone-gatehouse'] },
+  { name: 'Stone gatehouse', kinds: stoneGatehouseKinds },
   { name: 'Candle sconce', kinds: candleSconceKinds },
   { name: 'Basket', kinds: basketKinds },
   { name: 'Cart', kinds: [...cartKinds, ...wagonSpriteKinds] },
@@ -547,7 +557,7 @@ const toolHelp: Record<Tool, string> = {
   shadow: 'Paint soft shadows on floors and terrain.',
   floor: 'Choose a material and click inside a closed outline of walls.',
   room: 'Drag from one corner to another to draw a room.',
-  wall: 'Drag to draw and join nearby walls. Hold Shift to snap the angle.',
+  wall: 'Drag to draw at any angle and length. Hold Shift for 45° steps or Ctrl/⌘ to skip wall joins.',
   door: 'Click a wall to place a door. Press R to rotate.',
   window: 'Click a clear spot on a wall to place a window.',
   prop: 'Click to place a prop. Press R to rotate.',
@@ -571,6 +581,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   @ViewChild('canvasHost', { static: true }) private host!: ElementRef<HTMLDivElement>;
   @ViewChild('mapDialog', { static: true }) private mapDialog!: ElementRef<HTMLDialogElement>;
   @ViewChild('exportDialog', { static: true }) private exportDialog!: ElementRef<HTMLDialogElement>;
+  @ViewChild('levelMenu', { static: true }) private levelMenu?: ElementRef<HTMLDetailsElement>;
 
   private readonly changes = inject(ChangeDetectorRef);
   private surface?: MapSurface;
@@ -585,7 +596,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   private copiedProps: Prop[] = [];
   private shift = false;
   private rightShift = false;
-  private propSnapOverride = false;
+  private snapOverride = false;
   private pinchScale?: number;
   private floorWalls?: Wall[];
   private enclosedRegions: FloorRegion[] = [];
@@ -618,6 +629,10 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     outward: 'Outward',
   };
   readonly variantNames: Partial<Record<PropKind, string>> = {
+    'stone-gatehouse': 'Barred with towers',
+    'open-stone-gatehouse': 'Open with towers',
+    'barred-stone-gate': 'Barred without towers',
+    'open-stone-gate': 'Open without towers',
     rock: 'Classic',
     'rock-granite': 'Granite',
     'rock-mossy': 'Mossy',
@@ -672,6 +687,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   readonly wallTypeNames: Record<WallType, string> = {
     building: 'Building wall',
     city: 'City wall',
+    palisade: 'Palisade',
   };
   readonly wallMaterials = wallMaterials;
   readonly wallMaterialNames = {
@@ -712,6 +728,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   private readonly draftWallThickness: Record<WallType, number> = {
     building: defaultWallThickness,
     city: defaultCityWallThickness,
+    palisade: defaultPalisadeThickness,
   };
   private draftWindowMaterial: WindowMaterial = 'glass';
   private draftShutterPosition: ShutterPosition = 'closed';
@@ -719,7 +736,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   private lastBuildingTool: BuildingTool = 'wall';
 
   saved = true;
-  history = new LocationHistory(this.load());
+  history = new ProjectHistory(this.load());
   tool: Tool = 'terrain';
   terrain: Terrain = 'grass';
   elevationAction: ElevationAction = 'Raise';
@@ -752,7 +769,11 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   selectionLayer: MapLayer | 'all' = 'all';
   pointer?: Point;
   message = '';
-  dialogMode: 'blank' | 'generate' = 'generate';
+  dialogMode: 'blank' | 'generate' | 'level' = 'generate';
+  levelSource: 'copy' | 'cave' | 'dungeon' = 'copy';
+  levelDirection: LevelDirection = 'above';
+  levelExit = false;
+  levelConnectionError = false;
   preset: Preset = 'forest';
   readonly generationPresets = generationPresets;
   readonly generation = defaultGenerationOptions();
@@ -772,10 +793,39 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   nextWidth = 34;
   nextHeight = 24;
   seed = 'mosswood';
+  levelSeed = '';
   exporting = false;
 
   get doc(): LocationDocument {
     return this.history.current;
+  }
+  get levels() {
+    return this.history.project.levels;
+  }
+  get activeLevel() {
+    return this.history.activeLevel;
+  }
+  private get lowerLevel(): LocationDocument | undefined {
+    const levels = this.levels;
+    const index = levels.indexOf(this.activeLevel);
+    return levels[index - 1]?.map;
+  }
+  get canGenerateUpperLevel(): boolean {
+    const width = boundedInteger(this.nextWidth, this.min, this.max, 34);
+    const height = boundedInteger(this.nextHeight, this.min, this.max, 24);
+    return castleSupportsUpperLevel(width, height, this.generation.castle.moat);
+  }
+  get dialogPreset(): Preset | undefined {
+    if (this.dialogMode === 'generate') return this.preset;
+    if (this.dialogMode === 'level' && this.levelSource !== 'copy') return this.levelSource;
+    return undefined;
+  }
+  get dialogSeed(): string {
+    return this.dialogMode === 'level' ? this.levelSeed : this.seed;
+  }
+  set dialogSeed(value: string) {
+    if (this.dialogMode === 'level') this.levelSeed = value;
+    else this.seed = value;
   }
   get cottageLimit(): number {
     return forestCottageLimit(
@@ -799,6 +849,13 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   }
   get zoom(): number {
     return Math.round((this.surface?.zoom ?? 1) * 100);
+  }
+  get wallMeasurement(): string | undefined {
+    const wall = this.preview.wall;
+    if (!wall) return undefined;
+    const degrees = (Math.round((wallAngle(wall) * 180) / Math.PI) + 360) % 360;
+    const pixels = Math.round(wallLength(wall) * this.doc.cellSize * 10) / 10;
+    return `${degrees}° · ${pixels} px`;
   }
   get toolLabel(): string {
     if (this.activeRailTool === 'buildings') return 'Buildings';
@@ -846,12 +903,38 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     return this.gesture?.kind === 'pan';
   }
   private get propSnapping(): boolean {
-    return this.snapping !== this.propSnapOverride;
+    return this.snapping !== this.snapOverride;
   }
   get chosenProp() {
     return this.selection?.kind === 'props'
       ? this.doc.props.find((prop) => prop.id === this.selection?.id)
       : undefined;
+  }
+  get chosenStair(): StairEndpoint | undefined {
+    const prop = this.chosenProp;
+    if (prop && isStair(prop.kind)) return { levelId: this.activeLevel.id, propId: prop.id };
+    return undefined;
+  }
+  get linkedStair(): StairEndpoint | undefined {
+    const source = this.chosenStair;
+    return source && stairNavigationDestination(this.history.project, source);
+  }
+  get stairTargets() {
+    const project = this.history.project;
+    return project.levels
+      .filter(({ id }) => id !== this.activeLevel.id)
+      .flatMap((level) =>
+        level.map.props.flatMap((prop) => {
+          if (!isStair(prop.kind)) return [];
+          const target = { levelId: level.id, propId: prop.id };
+          if (stairDestination(project, target)) return [];
+          const material = prop.kind === 'stone-stairs' ? 'Stone stairs' : 'Wooden stairs';
+          const x = Math.floor(prop.x) + 1;
+          const y = Math.floor(prop.y) + 1;
+          const key = JSON.stringify([target.levelId, target.propId]);
+          return [{ key, target, label: `${level.name} · ${material} · Column ${x}, row ${y}` }];
+        }),
+      );
   }
   get propResizeCursor(): string | null {
     if (this.gesture?.kind === 'resize-prop')
@@ -860,7 +943,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
       this.tool !== 'select' ||
       this.gesture ||
       this.space ||
-      this.propSnapOverride ||
+      this.snapOverride ||
       !this.surface ||
       !this.previewPoint
     )
@@ -1120,6 +1203,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     }
   }
   get wallMaterial(): WallMaterial {
+    if (this.wallType === 'palisade') return 'wood';
     return this.chosenWall ? (this.chosenWall.material ?? 'stone') : this.draftWallMaterial;
   }
   get wallType(): WallType {
@@ -1128,24 +1212,30 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   get wallCrenellated(): boolean {
     return this.chosenWall ? this.chosenWall.crenellated === true : this.draftCrenellated;
   }
+  get wallWidthInTiles(): boolean {
+    return this.wallType !== 'building';
+  }
   get minWallWidth(): number {
-    return this.wallType === 'city' ? minCityWallThickness : minWallThickness * 100;
+    const [min] = wallThicknessLimits(this.wallType);
+    return this.wallWidthInTiles ? min : min * 100;
   }
   get maxWallWidth(): number {
-    return this.wallType === 'city' ? maxCityWallThickness : maxWallThickness * 100;
+    const [, max] = wallThicknessLimits(this.wallType);
+    return this.wallWidthInTiles ? max : max * 100;
   }
   get wallWidth(): number {
     const width = this.chosenWall
       ? wallThickness(this.chosenWall)
       : this.draftWallThickness[this.wallType];
-    return this.wallType === 'city' ? width : Math.round(width * 100);
+    return this.wallWidthInTiles ? width : Math.round(width * 100);
   }
   get selectedLabel(): string {
     if (this.selections.length > 1) return this.selections.length + ' features selected';
     if (this.chosenProp) return propName(this.chosenProp.kind);
     if (this.selection?.kind === 'doors') return 'Door';
     if (this.selection?.kind === 'windows') return 'Window';
-    if (this.chosenWall) return this.wallType === 'city' ? 'City wall' : 'Wall';
+    if (this.chosenWall)
+      return this.wallType === 'building' ? 'Wall' : this.wallTypeNames[this.wallType];
     if (this.selection?.kind === 'rooms')
       return this.doc.rooms.find(({ id }) => id === this.selection?.id)?.name ?? 'Room';
     if (this.selection?.kind === 'floors') return 'Floor';
@@ -1153,7 +1243,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   }
 
   ngAfterViewInit(): void {
-    this.surface = new MapSurface(this.host.nativeElement, this.doc);
+    this.surface = new MapSurface(this.host.nativeElement, this.doc, this.lowerLevel);
     this.observer = new ResizeObserver(([entry]) => {
       this.surface?.resize(entry.contentRect.width, entry.contentRect.height);
       this.changes.markForCheck();
@@ -1412,7 +1502,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   }
 
   setWallMaterial(material: WallMaterial): void {
-    if (material === this.wallMaterial) return;
+    if (this.wallType === 'palisade' || material === this.wallMaterial) return;
     const wall = this.chosenWall;
     if (wall)
       this.update({
@@ -1434,16 +1524,21 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
       return;
     }
     if (
-      type === 'city' &&
+      type !== 'building' &&
       (this.doc.doors.some((door) => door.wallId === wall.id) ||
         this.doc.windows?.some((window) => window.wallId === wall.id))
     ) {
-      this.notify('Remove the doors and windows from this wall before making it a city wall.');
+      this.notify(
+        'Remove the doors and windows before making this a ' +
+          this.wallTypeNames[type].toLowerCase() +
+          '.',
+      );
       return;
     }
     this.replaceWallGeometry(wall, {
       ...wall,
       type,
+      material: type === 'palisade' ? 'wood' : wall.material,
       thickness: this.draftWallThickness[type],
       moss: (type === 'city' && this.draftCityMoss) || undefined,
       crenellated: (type === 'city' && this.draftCrenellated) || undefined,
@@ -1468,8 +1563,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
 
   setWallWidth(value: number): void {
     if (!Number.isFinite(value)) return;
-    const city = this.wallType === 'city';
-    const precision = city ? 100 : 1;
+    const precision = this.wallWidthInTiles ? 100 : 1;
     const width =
       boundedInteger(
         value * precision,
@@ -1478,7 +1572,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
         this.wallWidth * precision,
       ) / precision;
     if (width === this.wallWidth) return;
-    const thickness = city ? width : width / 100;
+    const thickness = this.wallWidthInTiles ? width : width / 100;
     const wall = this.chosenWall;
     if (!wall) {
       this.draftWallThickness[this.wallType] = thickness;
@@ -1587,7 +1681,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     const screen = this.screenPoint(event);
     const map = this.surface.at(screen);
     this.shift = event.shiftKey;
-    this.propSnapOverride = event.ctrlKey || event.metaKey;
+    this.snapOverride = event.ctrlKey || event.metaKey;
     const pan = this.space || this.tool === 'pan' || event.button === 1;
     if (!pan && this.tool !== 'select' && !this.onMap(map)) return;
     event.preventDefault();
@@ -1636,17 +1730,17 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
           this.gesture = { kind: 'room', start: map };
           break;
         case 'wall':
-          this.gesture = { kind: 'wall', start: this.wallJoint(map) ?? this.snapPoint(map) };
+          this.gesture = { kind: 'wall', start: this.wallJoint(map) ?? this.clamp(map) };
           break;
         case 'select': {
           const prop = this.chosenProp;
           const handle =
-            !this.propSnapOverride && prop && resizeHandleAt(prop, map, this.surface.scale);
+            !this.snapOverride && prop && resizeHandleAt(prop, map, this.surface.scale);
           if (prop && handle) {
             this.history.begin();
             this.gesture = { kind: 'resize-prop', start: map, prop, handle };
           } else {
-            this.beginSelection(map, this.propSnapOverride);
+            this.beginSelection(map, this.snapOverride);
           }
           break;
         }
@@ -1711,7 +1805,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     const screen = this.screenPoint(event);
     const map = this.surface.at(screen);
     this.shift = event.shiftKey;
-    this.propSnapOverride = event.ctrlKey || event.metaKey;
+    this.snapOverride = event.ctrlKey || event.metaKey;
     this.pointer = this.onMap(map) ? this.cell(map) : undefined;
     const pending = this.gesture;
     if (
@@ -1783,16 +1877,21 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     if (this.waterDraft || this.selectedWaterPath) return;
     if (!this.surface || event.pointerId !== this.pointerId) return;
     this.pointerMove(event);
-    const map = this.surface.at(this.screenPoint(event));
+    const screen = this.screenPoint(event);
+    const map = this.surface.at(screen);
     const gesture = this.gesture;
     const previous = this.doc;
     if (gesture?.kind === 'room') {
       const room = this.makeRoom(gesture.start, map, this.id());
       this.history.update({ ...this.doc, rooms: [...this.doc.rooms, room] });
     }
-    if (gesture?.kind === 'wall') {
+    if (
+      gesture?.kind === 'wall' &&
+      this.downScreen &&
+      (screen.x !== this.downScreen.x || screen.y !== this.downScreen.y)
+    ) {
       const wall = this.makeWall(gesture.start, this.wallEnd(gesture.start, map), this.id());
-      if (wallLength(wall) >= 0.15)
+      if (wallLength(wall) > 0.000001)
         this.history.update(updateChestFacing({ ...this.doc, walls: [...this.doc.walls, wall] }));
     }
     if (gesture?.kind === 'marquee') this.finishSelection(gesture, map);
@@ -1833,6 +1932,61 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     const name = value.trim() || this.doc.name;
     input.value = name;
     if (name !== this.doc.name) this.update({ ...this.doc, name });
+  }
+
+  switchLevel(id: string): void {
+    if (id === this.activeLevel.id) return;
+    this.cancelGesture();
+    if (this.history.select(id)) this.levelChanged();
+  }
+
+  renameLevel(input: HTMLInputElement): void {
+    this.history.renameLevel(input.value);
+    input.value = this.activeLevel.name;
+    this.autosave();
+  }
+
+  removeLevel(): void {
+    this.cancelGesture();
+    if (this.history.removeLevel()) this.levelChanged();
+  }
+
+  linkStair(input: HTMLSelectElement): void {
+    const source = this.chosenStair;
+    const option = input.value && this.stairTargets[Number(input.value)];
+    if (source && option) {
+      this.history.link(source, option.target);
+      this.autosave();
+    }
+    input.value = '';
+  }
+
+  unlinkStair(): void {
+    const source = this.chosenStair;
+    if (!source) return;
+    this.history.unlink(source);
+    this.autosave();
+  }
+
+  goToStair(target: StairEndpoint): void {
+    this.switchLevel(target.levelId);
+    const stair = this.doc.props.find(({ id }) => id === target.propId);
+    if (!stair) return;
+    this.selections = [{ kind: 'props', id: target.propId }];
+    this.surface?.reveal(stair);
+    this.refresh();
+  }
+
+  followStair(event: MouseEvent): void {
+    if (this.tool !== 'select' || !this.surface) return;
+    const layer = this.selectionLayer === 'all' ? undefined : this.selectionLayer;
+    const hit = selectionAt(this.doc, this.surface.at(this.screenPoint(event)), layer);
+    if (hit?.kind !== 'props') return;
+    const target = stairNavigationDestination(this.history.project, {
+      levelId: this.activeLevel.id,
+      propId: hit.id,
+    });
+    if (target) this.goToStair(target);
   }
 
   setResolution(value: number | null): void {
@@ -2275,12 +2429,20 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     this.update({ ...this.doc, layers });
   }
 
-  openMapDialog(mode: 'blank' | 'generate'): void {
+  openMapDialog(mode: 'blank' | 'generate' | 'level', direction: LevelDirection = 'above'): void {
     this.cancelGesture();
     this.dialogMode = mode;
-    this.nextWidth = this.doc.width;
-    this.nextHeight = this.doc.height;
-    this.limitCottageCount();
+    if (mode === 'level') {
+      this.levelSource = 'copy';
+      this.levelDirection = direction;
+      this.levelExit = false;
+      this.levelSeed = '';
+      this.levelConnectionError = false;
+    } else {
+      this.nextWidth = this.doc.width;
+      this.nextHeight = this.doc.height;
+      this.limitCottageCount();
+    }
     this.mapDialog.nativeElement.showModal();
   }
 
@@ -2289,14 +2451,41 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   }
 
   newSeed(): void {
-    this.seed = Math.random().toString(36).slice(2, 10);
+    this.dialogSeed = Math.random().toString(36).slice(2, 10);
   }
 
   createMap(): void {
-    if (this.dialogMode === 'generate') {
+    if (this.dialogMode === 'level') {
+      let layout: LocationDocument | undefined;
+      if (this.levelSource !== 'copy') {
+        if (!this.levelSeed.trim()) this.newSeed();
+        layout = generateLocation(
+          this.levelSource,
+          this.doc.width,
+          this.doc.height,
+          this.levelSeed.trim(),
+          {
+            ...this.generation,
+            [this.levelSource]: {
+              ...this.generation[this.levelSource],
+              externalExit: this.levelExit,
+            },
+          },
+          this.history.connectionStairs(),
+        );
+      }
+      const target = this.history.addLevel(this.id(), layout, this.levelDirection);
+      if (!target) {
+        this.levelConnectionError = true;
+        return;
+      }
+      this.levelChanged();
+      this.selectTool('select');
+      this.goToStair(target);
+    } else if (this.dialogMode === 'generate') {
       if (!this.seed.trim()) this.newSeed();
       this.replace(
-        generateLocation(
+        generateProject(
           this.preset,
           this.nextWidth,
           this.nextHeight,
@@ -2305,13 +2494,20 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
         ),
       );
     } else {
-      this.replace(blankLocation(this.nextWidth, this.nextHeight));
+      this.replace(locationProject(blankLocation(this.nextWidth, this.nextHeight)));
     }
     this.mapDialog.nativeElement.close();
   }
 
   saveProject(): void {
-    const blob = new Blob([encodeLocation(this.doc)], { type: 'application/json' });
+    const project = this.history.project;
+    let blob = new Blob([encodeProject(project, true)], { type: 'application/json' });
+    if (blob.size > projectFileLimit)
+      blob = new Blob([encodeProject(project)], { type: 'application/json' });
+    if (blob.size > projectFileLimit) {
+      this.notify('This project file is too large.');
+      return;
+    }
     this.download(blob, '.location.json');
     this.notify('Project downloaded.');
   }
@@ -2321,8 +2517,8 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     input.value = '';
     if (!file) return;
     try {
-      if (file.size > 8_000_000) throw new Error('This project file is too large.');
-      this.replace(decodeLocation(await file.text()));
+      if (file.size > projectFileLimit) throw new Error('This project file is too large.');
+      this.replace(decodeProject(await file.text()));
       this.notify('Project opened.');
     } catch (error) {
       this.notify(error instanceof Error ? error.message : 'Could not open this project.');
@@ -2337,10 +2533,13 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
 
   async exportMap(includeGrid: boolean): Promise<void> {
     if (!this.surface || this.exporting) return;
+    const level =
+      this.levels.length > 1 ? '-' + this.filenamePart(this.activeLevel.name, 'level') : '';
+    const name = this.doc.name;
     this.exporting = true;
     try {
       const blob = await this.surface.exportPng(includeGrid);
-      this.download(blob, includeGrid ? '-grid.png' : '.png');
+      this.download(blob, level + (includeGrid ? '-grid.png' : '.png'), name);
       this.exportDialog.nativeElement.close();
       this.notify('Full map exported.');
     } catch (error) {
@@ -2353,7 +2552,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
 
   @HostListener('window:keydown', ['$event'])
   keyDown(event: KeyboardEvent): void {
-    this.handlePropSnapModifier(event);
+    this.handleSnapModifier(event);
     if (event.code === 'ShiftRight') this.rightShift = true;
     if (this.mapDialog.nativeElement.open || this.exportDialog.nativeElement.open) return;
     const target = event.target as HTMLElement | null;
@@ -2428,7 +2627,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
 
   @HostListener('window:keyup', ['$event'])
   keyUp(event: KeyboardEvent): void {
-    this.handlePropSnapModifier(event);
+    this.handleSnapModifier(event);
     if (event.key === ' ') this.space = false;
     if (event.key === 'Shift') {
       if (event.code === 'ShiftRight' || !event.shiftKey) this.rightShift = false;
@@ -2442,16 +2641,16 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     this.space = false;
     this.shift = false;
     this.rightShift = false;
-    this.propSnapOverride = false;
+    this.snapOverride = false;
     this.pinchScale = undefined;
     this.cancelGesture();
   }
 
-  private handlePropSnapModifier(event: KeyboardEvent): void {
+  private handleSnapModifier(event: KeyboardEvent): void {
     if (event.key !== 'Control' && event.key !== 'Meta') return;
     const override = event.ctrlKey || event.metaKey;
-    if (override === this.propSnapOverride) return;
-    this.propSnapOverride = override;
+    if (override === this.snapOverride) return;
+    this.snapOverride = override;
     const point = this.previewPoint;
     const gesture = this.gesture;
     if (!point) return;
@@ -2462,7 +2661,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     ) {
       this.moveSelection(gesture, point);
       this.updatePreview(point);
-    } else if (this.tool === 'prop') this.refreshPreview();
+    } else if (this.tool === 'prop' || this.tool === 'wall') this.refreshPreview();
   }
 
   private paintBetween(start: Point, end: Point): void {
@@ -2549,13 +2748,13 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   }
 
   private fillFloor(point: Point): void {
-    const region = this.floorAt(point);
+    const floors = this.doc.floors ?? [];
+    const region = this.floorAt(point) ?? floors.findLast((floor) => hitsFloor(floor, point));
     if (!region) {
       this.notify('Join the walls to enclose a space before filling it.');
       return;
     }
-    const floors = this.doc.floors ?? [];
-    const existing = floors.find((floor) => sameFloor(region, floor));
+    const existing = floors.find((floor) => floor === region || sameFloor(region, floor));
     if (existing?.material === this.floorMaterial && (existing.moss === true) === this.floorMoss)
       return;
     const surface = { material: this.floorMaterial, moss: this.floorMoss || undefined };
@@ -2791,7 +2990,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
       end,
       id,
       type: this.draftWallType,
-      material: this.draftWallMaterial,
+      material: this.draftWallType === 'palisade' ? 'wood' : this.draftWallMaterial,
       thickness: this.draftWallThickness[this.draftWallType],
       ...(this.draftWallType === 'city' && this.draftCityMoss && { moss: true }),
       ...(this.draftWallType === 'city' && this.draftCrenellated && { crenellated: true }),
@@ -2905,22 +3104,16 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   }
 
   private wallEnd(start: Point, point: Point, joint = this.wallJoint(point, start)): Point {
-    if (!this.shift) return joint ?? this.snapPoint(point);
-
-    const end = angleSnappedEnd(start, joint ?? point, this.doc);
-    if (joint && Math.hypot(end.x - joint.x, end.y - joint.y) < 0.025) return joint;
-    if (this.snapping) {
-      const gridPoint = this.snapPoint(point);
-      if (Math.hypot(end.x - gridPoint.x, end.y - gridPoint.y) < 0.12) {
-        const aligned = angleSnappedEnd(start, gridPoint, this.doc);
-        if (Math.hypot(aligned.x - gridPoint.x, aligned.y - gridPoint.y) < 0.000001)
-          return gridPoint;
-      }
+    if (!this.shift) return joint ?? this.clamp(point);
+    if (joint) {
+      const snappedJoint = angleSnappedEnd(start, joint, this.doc);
+      if (Math.hypot(joint.x - snappedJoint.x, joint.y - snappedJoint.y) < 0.000001) return joint;
     }
-    return end;
+    return angleSnappedEnd(start, point, this.doc);
   }
 
   private wallJoint(point: Point, start?: Point): Point | undefined {
+    if (this.snapOverride) return undefined;
     return wallJoin(this.doc.walls, point, Math.min(0.65, 9 / (this.surface?.scale ?? 25)), start);
   }
 
@@ -2935,6 +3128,7 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   private refresh(): void {
     if (!this.surface) return;
     this.surface.doc = this.doc;
+    this.surface.lowerLevel = this.lowerLevel;
     this.surface.selections = this.selections;
     this.surface.resizeSelection = this.tool === 'select';
     this.surface.grid = this.grid;
@@ -3005,53 +3199,72 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
     this.refresh();
   }
 
-  private replace(doc: LocationDocument): void {
-    this.cancelGesture();
-    if (doc.seed !== null) this.seed = doc.seed;
+  private levelChanged(): void {
+    if (this.levelMenu) this.levelMenu.nativeElement.open = false;
     this.selections = [];
-    this.update(doc);
+    this.pointer = undefined;
+    this.autosave();
+    this.refresh();
+  }
+
+  private replace(project: LocationProject): void {
+    this.cancelGesture();
+    this.history.replace(project);
+    if (this.doc.seed !== null) this.seed = this.doc.seed;
+    this.levelChanged();
     this.fit();
   }
 
   private traverseHistory(direction: 'undo' | 'redo'): void {
     this.cancelGesture();
     const previous = this.doc;
+    const previousProject = this.history.project;
     this.history[direction]();
-    if (this.doc === previous) return;
-    this.selections = [];
-    this.autosave();
-    this.refresh();
+    if (
+      this.doc === previous &&
+      this.history.project.levels === previousProject.levels &&
+      this.history.project.stairLinks === previousProject.stairLinks
+    )
+      return;
+    this.levelChanged();
     if (this.doc.width !== previous.width || this.doc.height !== previous.height) this.fit();
   }
 
-  private load(): LocationDocument {
+  private load(): LocationProject {
     try {
       const saved = localStorage.getItem(storageKey);
-      if (saved) return decodeLocation(saved);
+      if (saved) return decodeProject(saved);
     } catch {
       this.saved = false;
     }
-    return generateLocation('forest', 34, 24, 'mosswood');
+    return generateProject('forest', 34, 24, 'mosswood');
   }
 
   private autosave(): void {
     try {
-      localStorage.setItem(storageKey, JSON.stringify(this.doc));
+      const text = encodeProject(this.history.project);
+      if (text.length > projectFileLimit) throw new Error('This project file is too large.');
+      localStorage.setItem(storageKey, text);
       this.saved = true;
     } catch {
       this.saved = false;
     }
   }
 
-  private download(blob: Blob, extension: string): void {
+  private filenamePart(value: string, fallback: string): string {
+    return (
+      value
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || fallback
+    );
+  }
+
+  private download(blob: Blob, extension: string, name = this.doc.name): void {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download =
-      (this.doc.name
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '') || 'location') + extension;
+    anchor.download = this.filenamePart(name, 'location') + extension;
     document.body.append(anchor);
     anchor.click();
     anchor.remove();
@@ -3087,12 +3300,6 @@ export class EditorComponent implements AfterViewInit, OnDestroy {
   private cell(point: Point): Point {
     const clamped = this.clamp(point, 0.00001);
     return { x: Math.floor(clamped.x), y: Math.floor(clamped.y) };
-  }
-
-  private snapPoint(point: Point): Point {
-    return this.snapping
-      ? this.clamp({ x: Math.round(point.x), y: Math.round(point.y) })
-      : this.clamp(point);
   }
 
   private snapPropPoint(point: Point): Point {

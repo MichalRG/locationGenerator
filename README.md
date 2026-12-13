@@ -49,9 +49,9 @@ Each preview is an export from Location Forge. Click a map to see it at full pre
 
 ### Hand-built map · Iron Pine Camp
 
-![A medieval army camp at dusk with soldiers, rows of tents, a training yard, campfires, and a lantern-lit gate beside a stream](docs/images/iron-pine-camp.webp)
+![A medieval army camp at dusk with a wooden palisade, rows of tents, a training yard, and horse-drawn supply carts](docs/images/iron-pine-camp.webp)
 
-Iron Pine Camp is a **34 × 24** map built from a blank grid in Location Forge. A dirt road runs through an open gatehouse into a camp with a command tent, sleeping tents, supply stores, a training yard, and sixteen soldiers. Thin crenellated walls and round towers enclose the camp, while hanging lanterns light the approach.
+Iron Pine Camp is a **34 × 24** map built from a blank grid in Location Forge. A timber palisade encloses eleven tents, campfires, two clear archery lanes, and a separate sparring area with practice dummies. Eighteen soldiers keep watch and train while two horse-drawn supply carts wait inside the north wall.
 
 Download the editable map and use **Open** in Location Forge to explore the layout, move the soldiers, or switch to daylight. [Editable project file](docs/examples/iron-pine-camp.location.json)
 
@@ -69,6 +69,8 @@ Download the editable map and use **Open** in Location Forge to explore the layo
 ### Build a fortified crossing
 
 Use **Buildings → Draw wall → City wall** and turn on **Crenellated parapets** for raised stonework along the ramparts. Set **Width (tiles)** as low as **0.5** for a thin curtain wall or up to **6** for a wide rampart. Leave a gap for a **Stone gatehouse** from **Place prop → Scenery**, then choose the barred or open variant. Place **Round stone towers** at the corners and **Hanging lantern posts** beside the approach. The posts start lit and use the same light and flicker controls as other lanterns.
+
+For a timber perimeter, choose **Buildings → Draw wall → Palisade**. Set its width between **0.25 and 0.9 tiles** and drag to lay out the stakes. Leave a gap and place an **Open timber gap** from the prop library to make an entrance like the one in Iron Pine Camp.
 
 ### Animation and river paths
 

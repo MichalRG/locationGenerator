@@ -28,6 +28,7 @@ export interface DungeonOptions {
   rooms: Density;
   roomSizes: 'random' | 'mixed' | 'small' | 'large';
   entrance: Direction;
+  externalExit: boolean;
   walls: WallMaterial;
   furnishings: boolean;
   torches: boolean;
@@ -39,6 +40,7 @@ export interface DungeonOptions {
 export interface CaveOptions {
   chambers: Density;
   entrance: Direction;
+  externalExit: boolean;
   lake: CaveLakeMode;
   torches: boolean;
 }
@@ -48,6 +50,7 @@ export interface CastleOptions {
   furnishings: boolean;
   guards: boolean;
   moat: boolean;
+  upperLevel: boolean;
 }
 
 export interface CityOptions {
@@ -102,6 +105,7 @@ export function defaultGenerationOptions(): GenerationOptions {
       rooms: 'balanced',
       roomSizes: 'random',
       entrance: 'north',
+      externalExit: true,
       walls: 'stone',
       furnishings: true,
       torches: true,
@@ -109,8 +113,14 @@ export function defaultGenerationOptions(): GenerationOptions {
       caverns: true,
       caveLake: 'none',
     },
-    cave: { chambers: 'balanced', entrance: 'north', lake: 'random', torches: true },
-    castle: { entrance: 'south', furnishings: true, guards: true, moat: false },
+    cave: {
+      chambers: 'balanced',
+      entrance: 'north',
+      externalExit: true,
+      lake: 'random',
+      torches: true,
+    },
+    castle: { entrance: 'south', furnishings: true, guards: true, moat: false, upperLevel: false },
     city: {
       buildings: 'balanced',
       port: false,

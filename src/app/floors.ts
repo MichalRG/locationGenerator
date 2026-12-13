@@ -1,4 +1,4 @@
-import { FloorRegion, Point, Room, Wall, wallAngle, wallPoint } from './location';
+import { FloorRegion, isBuildingWall, Point, Room, Wall, wallAngle, wallPoint } from './location';
 
 const epsilon = 0.000001;
 
@@ -201,7 +201,7 @@ function findFaces(walls: Wall[]): Face[] {
 }
 
 export function floorRegions(walls: Wall[]): FloorRegion[] {
-  const faces = findFaces(walls.filter((wall) => wall.type !== 'city'));
+  const faces = findFaces(walls.filter(isBuildingWall));
   const interiors = faces.filter((face) => face.area > 0).sort((a, b) => a.area - b.area);
   const exteriors = faces.filter((face) => face.area < 0).sort((a, b) => a.area - b.area);
   return interiors.map(({ area, ring }) => {

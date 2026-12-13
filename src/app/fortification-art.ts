@@ -62,7 +62,7 @@ export function paintRoundStoneTower(ctx: Paint): void {
   }
 }
 
-export function paintStoneGatehouse(ctx: Paint, barred: boolean): void {
+export function paintStoneGatehouse(ctx: Paint, barred: boolean, towers: boolean): void {
   panel(ctx, -0.32, -0.35, 0.64, 0.43, '#4d473a', 0.026);
   for (let row = 0; row < 4; row++) {
     const y = -0.323 + row * 0.095;
@@ -74,6 +74,13 @@ export function paintStoneGatehouse(ctx: Paint, barred: boolean): void {
   for (let i = -2; i <= 2; i++) {
     panel(ctx, i * 0.1 - 0.039, -0.39, 0.078, 0.099, '#655b49', 0.01);
     panel(ctx, i * 0.1 - 0.032, -0.378, 0.064, 0.077, '#b9ae95', 0.008);
+  }
+  if (!towers) {
+    for (const x of [-0.314, 0.194]) {
+      panel(ctx, x, 0.045, 0.12, 0.28, '#4d473a', 0.014);
+      for (let row = 0; row < 3; row++)
+        panel(ctx, x + 0.009, 0.055 + row * 0.087, 0.102, 0.077, masonry[row], 0.01);
+    }
   }
   const traceArch = () => {
     ctx.beginPath();
@@ -110,6 +117,7 @@ export function paintStoneGatehouse(ctx: Paint, barred: boolean): void {
   ctx.lineWidth = 0.033;
   ctx.stroke();
   ctx.setLineDash([]);
+  if (!towers) return;
   for (const side of [-1, 1]) {
     ctx.save();
     ctx.translate(side * 0.324, -0.012);

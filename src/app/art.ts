@@ -202,6 +202,7 @@ function drawGroundColors(
   ctx: Paint,
   doc: LocationDocument,
   palette: HTMLCanvasElement,
+  transparentVoid: boolean,
 ): StoneTrackMask[] {
   const density = 12;
   const width = doc.width * density;
@@ -221,6 +222,7 @@ function drawGroundColors(
     for (let px = 0; px < width; px++) {
       const x = (px + 0.5) / density;
       const tile = tileAt(Math.floor(x), Math.floor(y));
+      if (transparentVoid && tile === 'void') continue;
       const smooth = blends(tile);
       const color = groundColors[tile];
       let a = color,
@@ -377,8 +379,9 @@ function drawTerrain(
   trackMask: HTMLCanvasElement,
   trackScratch: HTMLCanvasElement,
   density: number,
+  transparentVoid: boolean,
 ): void {
-  const tracks = drawGroundColors(ctx, doc, palette);
+  const tracks = drawGroundColors(ctx, doc, palette, transparentVoid);
   for (let y = 0; y < doc.height; y++) {
     for (let x = 0; x < doc.width; x++) {
       const index = y * doc.width + x;
@@ -1171,6 +1174,7 @@ export function painter() {
   let terrainSeason: LocationDocument['season'];
   let terrainWidth = 0;
   let terrainHeight = 0;
+  let terrainRevealsVoid = false;
   let hasTileCache = false;
   let waterDoc: LocationDocument | undefined;
   let hasWater = false;
@@ -1192,7 +1196,13 @@ export function painter() {
   let stairs: Map<string, StairFlight>;
   let orderedProps: Record<PropLayer, Prop[]>;
 
-  function paintLayer(ctx: Paint, doc: LocationDocument, layer: MapLayer, time?: number): void {
+  function paintLayer(
+    ctx: Paint,
+    doc: LocationDocument,
+    layer: MapLayer,
+    time: number | undefined,
+    transparentVoid: boolean,
+  ): void {
     switch (layer) {
       case 'terrain': {
         const density = boundedCanvasDensity(doc.width, doc.height, 48);
@@ -1202,7 +1212,8 @@ export function painter() {
           terrainPaint !== doc.terrainPaint ||
           terrainSeason !== doc.season ||
           terrainWidth !== doc.width ||
-          terrainHeight !== doc.height
+          terrainHeight !== doc.height ||
+          terrainRevealsVoid !== transparentVoid
         ) {
           tiles.width = doc.width * density;
           tiles.height = doc.height * density;
@@ -1210,7 +1221,15 @@ export function painter() {
           hasTileCache = tileContext !== null;
           if (tileContext) {
             tileContext.scale(density, density);
-            drawTerrain(tileContext, doc, palette, trackMask, trackScratch, density);
+            drawTerrain(
+              tileContext,
+              doc,
+              palette,
+              trackMask,
+              trackScratch,
+              density,
+              transparentVoid,
+            );
           } else {
             tiles.width = tiles.height = 1;
           }
@@ -1220,9 +1239,19 @@ export function painter() {
           terrainSeason = doc.season;
           terrainWidth = doc.width;
           terrainHeight = doc.height;
+          terrainRevealsVoid = transparentVoid;
         }
         if (hasTileCache) ctx.drawImage(tiles, 0, 0, doc.width, doc.height);
-        else drawTerrain(ctx, doc, palette, trackMask, trackScratch, Math.min(density, 12));
+        else
+          drawTerrain(
+            ctx,
+            doc,
+            palette,
+            trackMask,
+            trackScratch,
+            Math.min(density, 12),
+            transparentVoid,
+          );
         if (
           reliefDoc?.elevation !== doc.elevation ||
           reliefDoc?.width !== doc.width ||
@@ -1393,6 +1422,7 @@ export function painter() {
     ghost?: Prop,
     time?: number,
     options?: WaterRenderOptions,
+    transparentVoid = false,
   ): void {
     renderOptions = options;
     const settings = animationSettings(doc);
@@ -1405,7 +1435,7 @@ export function painter() {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     for (const layer of doc.layers) {
-      paintLayer(ctx, doc, layer, time);
+      paintLayer(ctx, doc, layer, time, transparentVoid);
       if (ghost && propLayer(ghost) === layer) {
         ctx.save();
         ctx.globalAlpha = 0.65;
