@@ -39,6 +39,7 @@ button:disabled {
   opacity: 0.42;
   cursor: default;
 }
+a:focus-visible,
 button:focus-visible,
 input:focus-visible,
 [tabindex]:focus-visible {
@@ -138,8 +139,16 @@ app-root {
 .primary:hover {
   background: var(--accent-bright);
 }
-.export-button {
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   justify-self: end;
+}
+.support-link {
+  text-decoration: none;
+}
+.export-button {
   padding-inline: 14px;
 }
 
@@ -1108,7 +1117,8 @@ input[type='number'],
     padding-inline: 10px;
     grid-template-columns: 1fr auto auto;
   }
-  .file-actions {
+  .file-actions,
+  .topbar-actions {
     gap: 1px;
   }
   .map-name > input {

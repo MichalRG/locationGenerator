@@ -31,14 +31,26 @@
       <app-icon name="save" /> Save <span class="wide-label">project</span>
     </button>
   </div>
-  <button
-    type="button"
-    class="button primary export-button"
-    aria-label="Export PNG"
-    (click)="showExport(exportGridInput)"
-  >
-    <app-icon name="download" /> Export PNG
-  </button>
+  <div class="topbar-actions">
+    <button
+      type="button"
+      class="button primary export-button"
+      aria-label="Export PNG"
+      (click)="showExport(exportGridInput)"
+    >
+      <app-icon name="download" /> Export PNG
+    </button>
+    <a
+      class="button subtle support-link"
+      href="https://ko-fi.com/michalrg"
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="Support the project on Ko-fi (opens in a new tab)"
+      title="Support the project on Ko-fi"
+    >
+      <app-icon name="coffee" />
+    </a>
+  </div>
 </header>
 
 <main class="workspace">
